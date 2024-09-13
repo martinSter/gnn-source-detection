@@ -1,0 +1,5 @@
+documentation.txt
+data/*
+nwk/*
+gnn-source/
+__pycache__/

@@ -1,0 +1,180 @@
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+// code for SIR on networks by Petter Holme (2018)
+
+#include "sir.h"
+
+GLOBALS g;
+NODE *n;
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+// this routine does the bookkeeping for an infection event
+
+void infect () {
+    
+    // me is the node that is getting infected (the top of the heap)
+	unsigned int i, you, me = g.heap[1];
+    // now is the me's current time (for the source it's 0.0)
+	float t, now = n[me].time;
+    
+    // delete the root from the heap
+	del_root();
+    
+    // indicate that me is not susceptible anymore
+	n[me].heap = I_OR_R;
+	
+    // get the recovery time of me
+    // g.rexp contains random numbers drawn from an exponential distribution
+    // with rate g.beta and thus multiplying by g.beta produces random numbers
+    // drawn from an exponential distribution with rate 1
+    // (which is the recovery rate by default)
+	n[me].time += g.rexp[pcg_16()] * g.beta;
+	
+    // update extinction time if necessary
+    if (n[me].time > g.t) g.t = n[me].time;
+	
+    // increase number of infected nodes by 1
+    g.s++;
+
+	// go through the neighbors of the infected node . .
+	for (i = 0; i < n[me].deg; i++) {
+		// get neighbor you
+        you = n[me].nb[i];
+		// check if you has already been infected
+        if (n[you].heap != I_OR_R) { // if you is S, you can be infected
+            // get the infection time
+			t = now + g.rexp[pcg_16()];
+            // if infection time t is smaller than me's recovery time AND
+            // infection time t is smaller than a potential infection time by another neighbor AND
+            // finection time t is smaller or equal to the time of inference
+			if ((t < n[me].time) && (t < n[you].time) && (t <= g.T)) {
+				// ... then set you's infection time to t
+                n[you].time = t;
+				// if not listed before, then extend the heap
+                if (n[you].heap == NONE) { 
+					g.heap[++g.nheap] = you;
+					n[you].heap = g.nheap;
+				}
+				up_heap(n[you].heap); // this works bcoz the only heap relationship that can be violated is the one between you and its parent
+			}
+		}
+	}
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+// this routine runs one SIR outbreak from a random seed node
+
+void sir (unsigned int source) {
+	unsigned int i;
+	
+	g.t = 0.0;
+	g.s = 0;
+	
+	// initialize
+	for (i = 0; i < g.n; i++) {
+		n[i].heap = NONE;
+		n[i].time = DBL_MAX; // to a large value
+	}
+
+	// get & infect the source
+	// source = pcg_32_bounded(g.n);
+	n[source].time = 0.0;
+	n[source].heap = 1;
+	g.heap[g.nheap = 1] = source;
+
+	// run the outbreak
+	while (g.nheap) infect();
+    
+    // print source node
+    printf("%d\n", source);
+    
+    // print states
+    for (i = 0; i < g.n; i++) {
+        // if not I or R, then print state S (susceptible)
+        if(n[i].heap != I_OR_R) {
+            printf("0");
+        } else {
+            // if I or R and recovery before T, then print state R (recovered)
+            if (n[i].time <= g.T) {
+                printf("2");
+            } else {
+                printf("1");
+            }
+        } 
+    }
+    
+    printf("\n");
+    
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+// main function handling input
+
+int main (int argc, char *argv[]) {
+	unsigned int i, j, sim_per_seed;
+    double ss1 = 0.0;
+	// double st1 = 0.0, st2 = 0.0, ss1 = 0.0, ss2 = 0.0; // for averages
+	FILE *fp;
+	
+	// just a help message
+	if (argc != 6) {
+		fprintf(stderr, "usage: ./sir [nwk file] [beta] [T] [sim_per_seed] [seed]\n");
+		return 1;
+	}
+
+	// read stuff
+	g.beta = atof(argv[2]);
+    g.T = atof(argv[3]);
+    sim_per_seed = atoi(argv[4]);
+	g.state = (uint64_t) strtoull(argv[5], NULL, 10);
+	 
+	// read network data file
+	fp = fopen(argv[1], "r");
+	if (!fp) {
+		fprintf(stderr, "can't open '%s'\n", argv[1]);
+		return 1;
+	}
+	read_data(fp);
+	fclose(fp);
+
+	// allocating the heap (N + 1) because it's indices are 1,...,N
+	g.heap = malloc((g.n + 1) * sizeof(unsigned int));
+    
+    // 0x10000 = 65536 (hexadecimal)
+	for (i = 0; i < 0x10000; i++)
+        // based on the inverse probability transform, we can sample from
+        // an exponential distribution with rate parameter g.beta with 
+        // -ln(U)/g.beta with U being sampled from U(0,1)
+		g.rexp[i] = -log((i + 1.0) / 0x10000) / g.beta;
+
+	// run the simulations and summing for averages
+	for (i = 0; i < g.n; i++) {
+        for (j = 0; j < sim_per_seed; j++) {
+            // start SIR process from source i
+            sir(i);
+            ss1 += (double) g.s;
+        }
+		// saving stats for averages
+		// ss1 += (double) g.s;
+		// ss2 += SQ((double) g.s);
+		// st1 += g.t;
+		// st2 += SQ(g.t);
+	}
+
+	// make averages
+	ss1 /= (g.n * sim_per_seed);
+	// ss2 /= NAVG;
+	// st1 /= NAVG;
+	// st2 /= NAVG;
+
+	// print result
+	printf("Avg. outbreak size: %g\n", ss1);
+	// printf("avg. time to extinction: %g (%g)\n", st1, sqrt((st2 - SQ(st1))));
+
+	// cleaning up
+	for (i = 0; i < g.n; i++) free(n[i].nb);
+	free(n); free(g.heap);
+	 
+	return 0;
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
