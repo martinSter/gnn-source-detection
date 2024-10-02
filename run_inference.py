@@ -25,11 +25,11 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 1.2
+BETA = 1.3
 NU = 1.0
 T = 2.0
-SIM_PER_SEED = 20
-GRAPH_SIZE = 20
+SIM_PER_SEED = 10
+GRAPH_SIZE = 100
 # GRAPH_TYPE
 # HIDDEN_CHANNELS
 

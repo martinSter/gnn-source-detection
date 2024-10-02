@@ -25,11 +25,11 @@ from torch_geometric.loader import DataLoader
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 1.4
+BETA = 1.3
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 20
-GRAPH_SIZE = 1000
+GRAPH_SIZE = 100
 # GRAPH_TYPE
 # HIDDEN_CHANNELS
 NEPOCHS = 10
@@ -52,7 +52,7 @@ if __name__ == "__main__":
 
 	# Create network or load empirical network
 	# TODO: option to load an empirical network
-	G = create_nwk("ER", [GRAPH_SIZE, 0.02])
+	G = create_nwk("ER", [GRAPH_SIZE, 0.04])
 
 	# Compute diameter of (largest connected component) of network
 	diam = nx.diameter(G.subgraph(max(nx.connected_components(G), key=len)).copy())
@@ -128,7 +128,7 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Initialize the model architecture
-	model = GCN(num_node_features=dataset.num_features, hidden_channels=64, num_classes=dataset.num_classes)
+	model = GCN(num_node_features=dataset.num_features, hidden_channels=64, num_classes=GRAPH_SIZE)
 	print(model)
 
 	# Specify optimizer and learning rate
