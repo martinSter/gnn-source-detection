@@ -16,16 +16,17 @@ from random import getrandbits
 
 from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
-from model import GCN
+from model import GCN, GCNSkip
 from evaluate import update, print_results
 from benchmarks import jordan_center
+from utils import one_hot
 
 from torch_geometric.loader import DataLoader
 from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 1.3
+BETA = 0.8
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 10
@@ -64,11 +65,8 @@ if __name__ == "__main__":
 	# Add edges to graph.
 	G.add_edges_from(edges)
 
-	# Convert the graph into PyTorch geometric
-	pyg_graph = from_networkx(G)
-
 	# Adjacency info in the format that PyG model expects
-	edge_index = pyg_graph.edge_index
+	edge_index = from_networkx(G).edge_index
 
 	# =========================================================
 	# TEST DATA -----------------------------------------------
@@ -95,8 +93,14 @@ if __name__ == "__main__":
 	# Store simulation results in numpy format
 	# For the sources, we only want every other element starting with the first one ([::2])
 	# For the states, we only want every other element starting with the second ([1::2])
-	sources = np.asarray(a[:len(a)-2][::2], dtype=np.int32)
-	states  = np.array([np.array(list(map(int, list(s)))) for s in a[:len(a)-2][1::2]])
+	# Truth values (sources)
+	y = torch.tensor(list(map(int, a[:len(a)-2][::2])), dtype=torch.int64)
+
+	# Node feature tensor
+	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-2][1::2]], dtype=torch.float32)
+
+	#sources = np.asarray(a[:len(a)-2][::2], dtype=np.int32)
+	#states  = np.array([np.array(list(map(int, list(s)))) for s in a[:len(a)-2][1::2]])
 
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
@@ -104,7 +108,8 @@ if __name__ == "__main__":
 
 	# Initialize the model architecture.
 	# WARNING: number of features is hardcoded for now.
-	model = GCN(num_node_features=3, hidden_channels=64, num_classes=GRAPH_SIZE)
+	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=GRAPH_SIZE)
+	model = GCNSkip(num_node_features=3, hidden_channels=64, num_classes=GRAPH_SIZE)
 
 	# Load trained model weights from file.
 	model.load_state_dict(torch.load(dirname + '/model_weights.pth', weights_only=True))
@@ -117,18 +122,7 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Number of test data points.
-	n = sources.size
-
-	# Initialize array for one-hot encoded node states.
-	states_onehot = np.zeros((n, GRAPH_SIZE, 3))
-
-	# One-hot encoding of node states.
-	for idx in range(n):
-		states_current = states[idx]
-		states_onehot[idx, np.arange(GRAPH_SIZE), states_current] = 1
-
-	# Transform one-hot encoded states to torch tensor.
-	states_onehot = torch.tensor(states_onehot, dtype=torch.float32)
+	n = GRAPH_SIZE*SIM_PER_SEED
 
 	# =========================================================
 	# GNN -----------------------------------------------------
@@ -139,16 +133,16 @@ if __name__ == "__main__":
 	# Iterate over data in test dataset to compute model predictions.
 	for idx in range(n):
         # Get the one-hot encoded states for the current test data point.
-		states_current = states_onehot[idx,:,:]
+		states_current = X[idx,:,:]
 		# We need to get indices of susceptible nodes.
 		susceptible = (states_current[:,0] == 1.0)
 		# Forward pass to compute model predictions.
-		out = model(states_current, edge_index, None)
+		out = model(states_current, edge_index)
 		# Set susceptible nodes to neg. infinity such that they
 		# are not considered as sources.
 		out[:,susceptible] = -float('inf')
 		# Update evaluation measures in dict.
-		update(sources[idx], G, out, res_gnn)
+		update(y[idx], G, out, res_gnn)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_gnn = {key: value/n for key, value in res_gnn.items()}
@@ -167,14 +161,14 @@ if __name__ == "__main__":
 	# Iterate over data in test dataset and apply Jordan center method.
 	for idx in range(n):
 		# Get the one-hot encoded states for the current test data point.
-		states_current = states_onehot[idx,:,:]
+		states_current = X[idx,:,:]
 		# We need to get indices of infection subgraph for Jordan center method.
 		inf_rec = (states_current[:,0] == 0.0)
 		# Apply Jordan center method (Zhu & Ying).
 		# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
 		out = jordan_center(G, inf_rec.argwhere().flatten().tolist())
 		# Update evaluation measures in dict.
-		update(sources[idx], G, out, res_jordan)
+		update(y[idx], G, out, res_jordan)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_jordan = {key: value/n for key, value in res_jordan.items()}

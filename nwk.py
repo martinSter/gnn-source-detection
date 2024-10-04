@@ -25,5 +25,19 @@ def create_nwk (model, params):
                     last_node_is_iso = False
             # Return the graph
             return G
+        case "BA":
+            # Initialize condition for while condition
+            last_node_is_iso = True
+            # This is necessary because the simulation code expects the node
+            # with the largest node ID NOT to be an isolate.
+            while (last_node_is_iso):
+                # Create graph
+                G = nx.barabasi_albert_graph(*params)
+                # Check whether node with largest ID is in list of isolates or not.
+                if (G.number_of_nodes() - 1 not in list(nx.isolates(G))):
+                    # If it is not, then set condition to False so that the while loop breaks.
+                    last_node_is_iso = False
+            # Return the graph
+            return G
         case _:
             raise ValueError('No matching graph model.')
