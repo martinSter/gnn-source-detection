@@ -13,7 +13,7 @@ class GCN(torch.nn.Module):
 		self.conv3 = GCNConv(hidden_channels, hidden_channels)
 		self.lin = Linear(hidden_channels, num_classes)
 
-	def forward(self, x, edge_index):
+	def forward(self, x, edge_index, batch):
 		# 1. Obtain node embeddings
 		x = self.conv1(x, edge_index)
 		x = x.relu()
@@ -22,7 +22,7 @@ class GCN(torch.nn.Module):
 		x = self.conv3(x, edge_index)
 
 		# 2. Readout layer
-		x = global_mean_pool(x, torch.zeros(x.size(dim=0), dtype=torch.int64))
+		x = global_mean_pool(x, batch)
 
 		# 3. Apply a final classifier
 		x = F.dropout(x, p=0.5, training=self.training)
@@ -39,8 +39,8 @@ class GCNSkip(torch.nn.Module):
 		self.conv3 = GraphConv(hidden_channels, hidden_channels)
 		self.lin = Linear(hidden_channels, num_classes)
 
-	def forward(self, x, edge_index):
-        # 1. Obtain node embeddings
+	def forward(self, x, edge_index, batch):
+		# 1. Obtain node embeddings
 		x = self.conv1(x, edge_index)
 		x = x.relu()
 		x = self.conv2(x, edge_index)
@@ -48,7 +48,7 @@ class GCNSkip(torch.nn.Module):
 		x = self.conv3(x, edge_index)
 
 		# 2. Readout layer
-		x = global_mean_pool(x, torch.zeros(x.size(dim=0), dtype=torch.int64))
+		x = global_mean_pool(x, batch)
 
 		# 3. Apply a final classifier
 		x = F.dropout(x, p=0.5, training=self.training)

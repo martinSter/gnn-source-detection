@@ -27,14 +27,14 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 0.8
+BETA = 0.6
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 100
 GRAPH_SIZE = 100
 # GRAPH_TYPE = "ER"
 # HIDDEN_CHANNELS
-NEPOCHS = 20
+NEPOCHS = 40
 LEARNING_RATE = 0.01
 BATCH_SIZE = 32
 
@@ -114,35 +114,15 @@ if __name__ == "__main__":
 	# For the states, we only want every other element starting with the second ([1::2])
 	torch.save(y, dirname + "/y.pt")
 	torch.save(X, dirname + "/X.pt")
-	#np.save(dirname + "/sources.npy", np.asarray(a[:len(a)-2][::2], dtype=np.int32))
-	#np.save(dirname + "/states.npy", np.array([np.array(list(map(int, list(s)))) for s in a[:len(a)-2][1::2]]))
-
-	# =========================================================
-	# DATASET -------------------------------------------------
-	# =========================================================
-
-	# Build dataset for PyTorch Geometric framework
-	#dataset = EpiDataset(root=Path(dirname).parent, nsim=GRAPH_SIZE*SIM_PER_SEED)
-	#print('======================')
-	#print(f'Number of graphs: {len(dataset)}')
-	#print(f'Number of features: {dataset.num_features}')
-	#print(f'Number of classes: {dataset.num_classes}') # For some reason, that takes a long time...
-
+    
 	# =========================================================
 	# TRAIN-VALID SPLIT AND MINI-BATCHES ----------------------
 	# =========================================================
 
-	# Get all the labels so that we can use them for the stratified train-valid split.
-	#y = torch.cat([data.y for data in dataset])
-
-	# List of indices that are used in train_test_split ([0, ..., len(dataset)]).
-	indices = list(range(GRAPH_SIZE*SIM_PER_SEED))
+	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
+	indices = torch.arange(GRAPH_SIZE * SIM_PER_SEED)
 	# Sample the indices for stratified train-valid split.
 	train_indices, valid_indices = train_test_split(indices, test_size=1/10, stratify=y)
-
-	# Split the dataset into train and test set.
-	#train_dataset = dataset[train_indices]
-	#valid_dataset = dataset[valid_indices]
 
 	print(f'Number of training examples: {len(train_indices)}')
 	print(f'Number of validation examples: {len(valid_indices)}')
@@ -150,8 +130,8 @@ if __name__ == "__main__":
 	# Create the mini-batches
 	# Why do we create mini-batches for validation set too?
 	# Because we can then use the test() function for both the training and the validation set.
-	#train_loader = DataLoader(train_dataset, batch_size=32, shuffle=True)
-	#valid_loader = DataLoader(valid_dataset, batch_size=32, shuffle=False)
+	train_loader = DataLoader(train_indices, batch_size=BATCH_SIZE, shuffle=True)
+	valid_loader = DataLoader(valid_indices, batch_size=BATCH_SIZE, shuffle=False)
 
 	# =========================================================
 	# TRAINING ------------------------------------------------
@@ -168,31 +148,32 @@ if __name__ == "__main__":
 	optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
 	# Training function
-	def train(ind, batch_size=32):
+	def train(loader):
 		# Turn-on training mode
 		model.train()
-		# Reshuffle training indices (inplace)
-		shuffle(ind)
 		# Clear gradients
 		optimizer.zero_grad()
-		# Iterate over the training dataset
-		for it, idx in enumerate(ind):
+		# Iterate over the training batches
+		for idx in loader:
+			# Batched edge_index (in order to mini-batch)
+			batched_edge_index = torch.cat([edge_index + GRAPH_SIZE * i for i in range(len(idx))], dim=1)
+			# Stack node feature matrices along the first dimension
+			x = X[idx].reshape((len(idx) * GRAPH_SIZE, 3))
+			# Batch vector assigning each node to specific training example
+			batch = torch.repeat_interleave(torch.arange(len(idx)), GRAPH_SIZE)
 			# Perform a single forward pass
-			out = model(X[idx,:,:], edge_index)
+			out = model(x, batched_edge_index, batch)
 			# Compute the loss
-			loss = F.nll_loss(out, y.narrow(0, idx, 1), reduction='sum')
+			loss = F.nll_loss(out, y[idx])
 			# Backward pass
 			loss.backward()
-			# Only make gradient descent step for batches
-			# In the end we make one last step even if we do not reach full batch size
-			if (((it + 1) % batch_size == 0) or ((it + 1) == len(ind))):
-				# Gradient descent step
-				optimizer.step()
-				# Clear gradients
-				optimizer.zero_grad()
+			# Gradient descent step
+			optimizer.step()
+			# Clear gradients
+			optimizer.zero_grad()
 
 	# Test function
-	def test(ind):
+	def test(loader):
 		# Turn-off training mode for all layers where it is relevant
 		model.eval()
 		# Initialize number of correct predictions and loss to 0
@@ -200,26 +181,32 @@ if __name__ == "__main__":
 		# Evaluating the model with torch.no_grad() ensures that
 		# no gradients are computed during test mode
 		with torch.no_grad():
-			# Iterate over batches in dataset
-			for idx in ind:
+			# Iterate over batches
+			for idx in loader:
+				# Batched edge_index (in order to mini-batch)
+				batched_edge_index = torch.cat([edge_index + GRAPH_SIZE * i for i in range(len(idx))], dim=1)
+				# Stack node feature matrices along the first dimension
+				x = X[idx].reshape((len(idx) * GRAPH_SIZE, 3))
+				# Batch vector assigning each node to specific training example
+				batch = torch.repeat_interleave(torch.arange(len(idx)), GRAPH_SIZE)
 				# Forward pass to compute model predictions
-				out = model(X[idx,:,:], edge_index)
+				out = model(x, batched_edge_index, batch)
 				# Get the output class with highest probability
 				pred = out.argmax(dim=1)
 				# Add number of correct predictions in current batch to 'correct'
 				correct += int((pred == y[idx]).sum())
 				# Add up losses
-				loss += F.nll_loss(out, y.narrow(0, idx, 1), reduction='sum')
+				loss += F.nll_loss(out, y[idx], reduction='sum')
 		# Return accuracy
-		return correct / len(ind), loss / len(ind)
+		return correct / len(loader.dataset), loss / len(loader.dataset)
 
 	# Actual training (iteration over epochs)
 	for epoch in range(1, NEPOCHS + 1):
 		# Train model
-		train(train_indices, BATCH_SIZE)
+		train(train_loader)
 		# Compute accuracy on train and test
-		train_res = test(train_indices)
-		valid_res = test(valid_indices)
+		train_res = test(train_loader)
+		valid_res = test(valid_loader)
 		# Print results to console
 		print(f'Epoch: {epoch:03d}, Train Acc: {train_res[0]:.4f}, Train Loss: {train_res[1]:.4f}, Val. Acc: {valid_res[0]:.4f}, Val. Loss: {valid_res[1]:.4f}')
 

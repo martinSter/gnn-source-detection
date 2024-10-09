@@ -26,7 +26,7 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 0.8
+BETA = 0.6
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 10
@@ -99,9 +99,6 @@ if __name__ == "__main__":
 	# Node feature tensor
 	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-2][1::2]], dtype=torch.float32)
 
-	#sources = np.asarray(a[:len(a)-2][::2], dtype=np.int32)
-	#states  = np.array([np.array(list(map(int, list(s)))) for s in a[:len(a)-2][1::2]])
-
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
 	# =========================================================
@@ -116,13 +113,13 @@ if __name__ == "__main__":
 
 	# Turn-off training mode for all layers where it is relevant.
 	model.eval()
-
+    
 	# =========================================================
 	# INFERENCE -----------------------------------------------
 	# =========================================================
-
-	# Number of test data points.
-	n = GRAPH_SIZE*SIM_PER_SEED
+    
+    # Number of test examples
+	n = GRAPH_SIZE * SIM_PER_SEED
 
 	# =========================================================
 	# GNN -----------------------------------------------------
@@ -137,7 +134,7 @@ if __name__ == "__main__":
 		# We need to get indices of susceptible nodes.
 		susceptible = (states_current[:,0] == 1.0)
 		# Forward pass to compute model predictions.
-		out = model(states_current, edge_index)
+		out = model(states_current, edge_index, torch.zeros(GRAPH_SIZE, dtype=torch.int64))
 		# Set susceptible nodes to neg. infinity such that they
 		# are not considered as sources.
 		out[:,susceptible] = -float('inf')
