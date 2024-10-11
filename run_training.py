@@ -5,6 +5,7 @@
 # Import libraries
 import os
 import sys
+import yaml
 import time
 import torch
 import numpy as np
@@ -31,22 +32,24 @@ BETA = 0.6
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 100
-GRAPH_SIZE = 100
-# GRAPH_TYPE = "ER"
 # HIDDEN_CHANNELS
 NEPOCHS = 40
-LEARNING_RATE = 0.01
-BATCH_SIZE = 32
+LEARNING_RATE = 0.005
+BATCH_SIZE = 128
 
 if __name__ == "__main__":
 
-    # Check that number of arguments is correct
+	# Check that number of arguments is correct
 	if len(argv) != 2:
-		print('usage: python3 run_training.py [nwk file]')
+		print('usage: python3 run_training.py [config file]')
 		exit()
 
+	# Load graph config info from YAML file
+	with open(sys.argv[1], "r") as fp:
+		args = yaml.safe_load(fp)
+
 	# Create a subdirectory for results and network file based on Linux timestamp
-	dirname = 'data/dataset_' + str(int(time.time())) + '/raw'
+	dirname = 'data/dataset_' + str(int(time.time()))
 	os.makedirs(dirname)
 
 	# Create a README file with all parameter values
@@ -55,8 +58,7 @@ if __name__ == "__main__":
 	f.write('NU = ' + str(NU) + '\n')
 	f.write('T = ' + str(T) + '\n')
 	f.write('SIM_PER_SEED = ' + str(SIM_PER_SEED) + '\n')
-	f.write('GRAPH_SIZE = ' + str(GRAPH_SIZE) + '\n')
-	#f.write('GRAPH_TYPE = ' + GRAPH_TYPE + '\n')
+	f.write('GRAPH_TYPE = ' + args["graph"] + '\n')
 	f.write('NEPOCHS = ' + str(NEPOCHS) + '\n')
 	f.write('LEARNING_RATE = ' + str(LEARNING_RATE) + '\n')
 	f.write('BATCH_SIZE = ' + str(BATCH_SIZE) + '\n')
@@ -67,15 +69,25 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Create network or load empirical network
-	# TODO: option to load an empirical network
-	G = create_nwk("ER", [GRAPH_SIZE, 0.04])
-	#G = create_nwk("BA", [GRAPH_SIZE, 4])
+	G = create_nwk(args)
 
-	# Compute diameter of (largest connected component) of network
-	diam = nx.diameter(G.subgraph(max(nx.connected_components(G), key=len)).copy())
-	print(f'Diameter of largest connected component of graph: {diam}')
+	# Compute graph statistics
+	n_nodes = G.number_of_nodes()
+	n_edges = G.number_of_edges()
+	avg_deg = np.mean([v for k, v in G.degree()])
+	g_diame = nx.diameter(G.subgraph(max(nx.connected_components(G), key=len)).copy())
 
-	 # Write graph to raw directory from which it will be loaded to create dataset
+	# Add to README
+	with open(dirname + "/README.txt", "a") as f:
+		f.write('GRAPH_SIZE = ' + str(n_nodes) + '\n')
+
+	# Print stats to console
+	print(f'Number of nodes: {n_nodes}')
+	print(f'Number of edges: {n_edges}')
+	print(f'Average degree: {avg_deg}')
+	print(f'Diameter of largest connected component: {g_diame}')
+
+	 # Write graph to directory from which it will be loaded to create dataset
 	nx.write_edgelist(G, dirname + "/graph.csv", data=False)
 
 	# Adjacency info in the format that PyG model expects
@@ -114,13 +126,13 @@ if __name__ == "__main__":
 	# For the states, we only want every other element starting with the second ([1::2])
 	torch.save(y, dirname + "/y.pt")
 	torch.save(X, dirname + "/X.pt")
-    
+
 	# =========================================================
 	# TRAIN-VALID SPLIT AND MINI-BATCHES ----------------------
 	# =========================================================
 
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
-	indices = torch.arange(GRAPH_SIZE * SIM_PER_SEED)
+	indices = torch.arange(n_nodes * SIM_PER_SEED)
 	# Sample the indices for stratified train-valid split.
 	train_indices, valid_indices = train_test_split(indices, test_size=1/10, stratify=y)
 
@@ -138,8 +150,8 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Initialize the model architecture
-	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=GRAPH_SIZE)
-	model = GCNSkip(num_node_features=3, hidden_channels=64, num_classes=GRAPH_SIZE)
+	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
+	model = GCNSkip(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
 
 	# Print model to console
 	print(model)
@@ -156,11 +168,11 @@ if __name__ == "__main__":
 		# Iterate over the training batches
 		for idx in loader:
 			# Batched edge_index (in order to mini-batch)
-			batched_edge_index = torch.cat([edge_index + GRAPH_SIZE * i for i in range(len(idx))], dim=1)
+			batched_edge_index = torch.cat([edge_index + n_nodes * i for i in range(len(idx))], dim=1)
 			# Stack node feature matrices along the first dimension
-			x = X[idx].reshape((len(idx) * GRAPH_SIZE, 3))
+			x = X[idx].reshape((len(idx) * n_nodes, 3))
 			# Batch vector assigning each node to specific training example
-			batch = torch.repeat_interleave(torch.arange(len(idx)), GRAPH_SIZE)
+			batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
 			# Perform a single forward pass
 			out = model(x, batched_edge_index, batch)
 			# Compute the loss
@@ -184,11 +196,11 @@ if __name__ == "__main__":
 			# Iterate over batches
 			for idx in loader:
 				# Batched edge_index (in order to mini-batch)
-				batched_edge_index = torch.cat([edge_index + GRAPH_SIZE * i for i in range(len(idx))], dim=1)
+				batched_edge_index = torch.cat([edge_index + n_nodes * i for i in range(len(idx))], dim=1)
 				# Stack node feature matrices along the first dimension
-				x = X[idx].reshape((len(idx) * GRAPH_SIZE, 3))
+				x = X[idx].reshape((len(idx) * n_nodes, 3))
 				# Batch vector assigning each node to specific training example
-				batch = torch.repeat_interleave(torch.arange(len(idx)), GRAPH_SIZE)
+				batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
 				# Forward pass to compute model predictions
 				out = model(x, batched_edge_index, batch)
 				# Get the output class with highest probability
@@ -211,4 +223,4 @@ if __name__ == "__main__":
 		print(f'Epoch: {epoch:03d}, Train Acc: {train_res[0]:.4f}, Train Loss: {train_res[1]:.4f}, Val. Acc: {valid_res[0]:.4f}, Val. Loss: {valid_res[1]:.4f}')
 
 	# Save model weights
-	torch.save(model.state_dict(), str(Path(dirname).parent) + '/model_weights.pth')
+	torch.save(model.state_dict(), dirname + '/model_weights.pth')

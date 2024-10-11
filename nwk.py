@@ -9,8 +9,13 @@ from subprocess import Popen, PIPE, STDOUT
 def import_nwk (fname):
     raise NotImplementedError
 
-def create_nwk (model, params):
+def create_nwk (args):
+    # Extract graph model from config
+    model = args["graph"]
+    # Match case statement to generate graph
     match model:
+        # ============================================
+        # ERDÖS-RÉNYI GRAPH
         case "ER":
             # Initialize condition for while condition
             last_node_is_iso = True
@@ -18,13 +23,15 @@ def create_nwk (model, params):
             # with the largest node ID NOT to be an isolate.
             while (last_node_is_iso):
                 # Create graph
-                G = nx.erdos_renyi_graph(*params)
+                G = nx.erdos_renyi_graph(args["n"], args["p"])
                 # Check whether node with largest ID is in list of isolates or not.
                 if (G.number_of_nodes() - 1 not in list(nx.isolates(G))):
                     # If it is not, then set condition to False so that the while loop breaks.
                     last_node_is_iso = False
             # Return the graph
             return G
+        # ============================================
+        # BARABASI-ALBERT GRAPH
         case "BA":
             # Initialize condition for while condition
             last_node_is_iso = True
@@ -32,12 +39,30 @@ def create_nwk (model, params):
             # with the largest node ID NOT to be an isolate.
             while (last_node_is_iso):
                 # Create graph
-                G = nx.barabasi_albert_graph(*params)
+                G = nx.barabasi_albert_graph(args["n"], args["m"])
                 # Check whether node with largest ID is in list of isolates or not.
                 if (G.number_of_nodes() - 1 not in list(nx.isolates(G))):
                     # If it is not, then set condition to False so that the while loop breaks.
                     last_node_is_iso = False
             # Return the graph
             return G
+        # ============================================
+        # ICELAND GRAPH
+        case "ICELAND":
+            # Open the file with edge list
+            with open('nwk/iceland.lnk') as f:
+                lines = f.readlines()
+            # Create the edge list
+            elist = [list(map(int, line.strip().split())) for line in lines]
+            # Empty graph
+            G = nx.Graph()
+            # Add edges
+            G.add_edges_from(elist)
+            # Terminate if last node is isolate
+            if (G.number_of_nodes() - 1 in list(nx.isolates(G))):
+                raise Exception("Node with highest ID is isolate.")
+            # Return the graph
+            return G
+        # ============================================
         case _:
             raise ValueError('No matching graph model.')

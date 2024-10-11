@@ -30,9 +30,6 @@ BETA = 0.6
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 10
-GRAPH_SIZE = 100
-# GRAPH_TYPE
-# HIDDEN_CHANNELS
 
 # =========================================================
 
@@ -50,17 +47,20 @@ if __name__ == "__main__":
 	# INPUT GRAPH ---------------------------------------------
 	# =========================================================
 
+	# Load edgelist into numpy array and then convert the array to list of tuples.
+	edges = np.genfromtxt(dirname + '/graph.csv', delimiter=' ', dtype=np.int64)
+	edges = list(map(tuple, edges))
+
+	# Find the number of nodes based on edgelist
+	n_nodes = max(edges, key = lambda i : i)[0] + 1
+
 	# Create empty graph.
 	G = nx.Graph()
 
-	# Add nodes according to GRAPH_SIZE.
+	# Add nodes according to n_nodes.
 	# Why so complicated? If any node is an isolate, it won't be in
 	# edgelist that we import below.
-	G.add_nodes_from([v for v in range(GRAPH_SIZE)])
-
-	# Load edgelist into numpy array and then convert the array to list of tuples.
-	edges = np.genfromtxt(dirname + '/raw/graph.csv', delimiter=' ', dtype=np.int64)
-	edges = list(map(tuple, edges))
+	G.add_nodes_from([v for v in range(n_nodes)])
 
 	# Add edges to graph.
 	G.add_edges_from(edges)
@@ -80,7 +80,7 @@ if __name__ == "__main__":
 	# just provide a modified beta (beta = intended beta / nu) and T 
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
 	# the C code the value beta = 2/0.5 = 4.
-	out = check_output(['sir/sir', dirname + '/raw/graph.csv', str(BETA/NU), str(T/NU), str(SIM_PER_SEED), str(getrandbits(64))])
+	out = check_output(['sir/sir', dirname + '/graph.csv', str(BETA/NU), str(T/NU), str(SIM_PER_SEED), str(getrandbits(64))])
 
 	# Decode the C output
 	a = out.decode().split('\n')
@@ -105,21 +105,21 @@ if __name__ == "__main__":
 
 	# Initialize the model architecture.
 	# WARNING: number of features is hardcoded for now.
-	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=GRAPH_SIZE)
-	model = GCNSkip(num_node_features=3, hidden_channels=64, num_classes=GRAPH_SIZE)
+	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
+	model = GCNSkip(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
 
 	# Load trained model weights from file.
 	model.load_state_dict(torch.load(dirname + '/model_weights.pth', weights_only=True))
 
 	# Turn-off training mode for all layers where it is relevant.
 	model.eval()
-    
+
 	# =========================================================
 	# INFERENCE -----------------------------------------------
 	# =========================================================
-    
-    # Number of test examples
-	n = GRAPH_SIZE * SIM_PER_SEED
+
+	# Number of test examples
+	n = n_nodes * SIM_PER_SEED
 
 	# =========================================================
 	# GNN -----------------------------------------------------
@@ -134,7 +134,7 @@ if __name__ == "__main__":
 		# We need to get indices of susceptible nodes.
 		susceptible = (states_current[:,0] == 1.0)
 		# Forward pass to compute model predictions.
-		out = model(states_current, edge_index, torch.zeros(GRAPH_SIZE, dtype=torch.int64))
+		out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
 		# Set susceptible nodes to neg. infinity such that they
 		# are not considered as sources.
 		out[:,susceptible] = -float('inf')
