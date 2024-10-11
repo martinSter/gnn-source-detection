@@ -18,7 +18,7 @@ from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
 from model import GCN, GCNSkip
 from evaluate import update, print_results
-from benchmarks import jordan_center
+from benchmarks import jordan_center, iba
 from utils import one_hot
 
 from torch_geometric.loader import DataLoader
@@ -179,9 +179,29 @@ if __name__ == "__main__":
 	print_results(res_jordan)
 
 	# =========================================================
-	# LOKHOV ET AL. -------------------------------------------
+	# INDIVIDUAL-BASED APPROXIMATION --------------------------
 
+	# Dictionary to store results in.
+	res_iba = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
+	# Iterate over data in test dataset to compute model predictions.
+	for idx in range(n):
+		# Get the one-hot encoded states for the current test data point.
+		states_current = X[idx,:,:]
+		# We need to get indices of infection subgraph for Jordan center method.
+		inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+		# Forward pass to compute model predictions.
+		out = iba(G, inf_rec, BETA, NU, T, states_current)
+		# Update evaluation measures in dict.
+		update(y[idx], G, out, res_iba)
+
+	# Divide all values in results dict by size of test dataset (= averaging).
+	res_iba = {key: value/n for key, value in res_iba.items()}
+
+	# Print results to console.
+	print('============================')
+	print('IBA RESULTS')
+	print_results(res_iba)
 
 	# =========================================================
 	# ANTULOV-FANTULIN ET AL. ---------------------------------
