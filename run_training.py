@@ -20,7 +20,7 @@ from dataset import EpiDataset
 from model import GCN, GCNSkip
 from evaluate import update, print_results
 from benchmarks import jordan_center
-from utils import one_hot
+from utils import one_hot, EarlyStopper
 
 from sklearn.model_selection import train_test_split
 from torch_geometric.loader import DataLoader
@@ -33,9 +33,10 @@ NU = 1.0
 T = 2.0
 SIM_PER_SEED = 100
 # HIDDEN_CHANNELS
-NEPOCHS = 40
+NEPOCHS = 100
 LEARNING_RATE = 0.001
 BATCH_SIZE = 64
+PATIENCE = 5 # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
 
 if __name__ == "__main__":
 
@@ -218,6 +219,9 @@ if __name__ == "__main__":
 		# Return accuracy
 		return correct / len(loader.dataset), loss / len(loader.dataset)
 
+	# Initialize early stopping
+	early_stopper = EarlyStopper(patience=PATIENCE, min_delta=0)
+
 	print('============================')
 
 	# Actual training (iteration over epochs)
@@ -229,6 +233,9 @@ if __name__ == "__main__":
 		valid_res = test(valid_loader)
 		# Print results to console
 		print(f'Epoch: {epoch:03d}, Train Acc: {train_res[0]:.4f}, Train Loss: {train_res[1]:.4f}, Val. Acc: {valid_res[0]:.4f}, Val. Loss: {valid_res[1]:.4f}')
+		# Checky if we stop training early
+		if early_stopper.early_stop(valid_res[1]):
+			break
 
 	# Save model weights
 	torch.save(model.state_dict(), dirname + '/model_weights.pth')
