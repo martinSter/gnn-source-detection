@@ -13,7 +13,7 @@ import networkx as nx
 from sys import argv
 from pathlib import Path
 from subprocess import check_output
-from random import getrandbits, shuffle
+from random import getrandbits
 
 from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
@@ -28,14 +28,14 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 0.6
+BETA = 0.8
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 100
 # HIDDEN_CHANNELS
 NEPOCHS = 40
-LEARNING_RATE = 0.005
-BATCH_SIZE = 128
+LEARNING_RATE = 0.001
+BATCH_SIZE = 64
 
 if __name__ == "__main__":
 
@@ -82,10 +82,11 @@ if __name__ == "__main__":
 		f.write('GRAPH_SIZE = ' + str(n_nodes) + '\n')
 
 	# Print stats to console
+	print('============================')
 	print(f'Number of nodes: {n_nodes}')
 	print(f'Number of edges: {n_edges}')
 	print(f'Average degree: {avg_deg}')
-	print(f'Diameter of largest connected component: {g_diame}')
+	print(f'Diameter (LCC): {g_diame}')
 
 	 # Write graph to directory from which it will be loaded to create dataset
 	nx.write_edgelist(G, dirname + "/graph.csv", data=False)
@@ -110,16 +111,19 @@ if __name__ == "__main__":
 	# Decode the C output
 	a = out.decode().split('\n')
 
-	# Print avg. outbreak size to console
-	# The average outbreak size is given in the second to last list element.
+	# Print avg. outbreak size and R0 to console.
+	# The average outbreak size is given in the third to last list element.
+	# The average R0 is given in the second to last list element.
 	# The last list element is always an empty string ('').
+	print('============================')
+	print(a[len(a)-3])
 	print(a[len(a)-2])
 
 	# Truth values (sources)
-	y = torch.tensor(list(map(int, a[:len(a)-2][::2])), dtype=torch.int64)
+	y = torch.tensor(list(map(int, a[:len(a)-3][::2])), dtype=torch.int64)
 
 	# Node feature tensor
-	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-2][1::2]], dtype=torch.float32)
+	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
 
 	# Store simulation results in numpy format
 	# For the sources, we only want every other element starting with the first one ([::2])
@@ -136,8 +140,9 @@ if __name__ == "__main__":
 	# Sample the indices for stratified train-valid split.
 	train_indices, valid_indices = train_test_split(indices, test_size=1/10, stratify=y)
 
-	print(f'Number of training examples: {len(train_indices)}')
-	print(f'Number of validation examples: {len(valid_indices)}')
+	print('============================')
+	print(f'Training examples: {len(train_indices)}')
+	print(f'Validation examples: {len(valid_indices)}')
 
 	# Create the mini-batches
 	# Why do we create mini-batches for validation set too?
@@ -154,6 +159,7 @@ if __name__ == "__main__":
 	model = GCNSkip(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
 
 	# Print model to console
+	print('============================')
 	print(model)
 
 	# Specify optimizer and learning rate
@@ -211,6 +217,8 @@ if __name__ == "__main__":
 				loss += F.nll_loss(out, y[idx], reduction='sum')
 		# Return accuracy
 		return correct / len(loader.dataset), loss / len(loader.dataset)
+
+	print('============================')
 
 	# Actual training (iteration over epochs)
 	for epoch in range(1, NEPOCHS + 1):

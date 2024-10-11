@@ -45,10 +45,12 @@ void infect () {
 			t = now + g.rexp[pcg_16()];
             // if infection time t is smaller than me's recovery time AND
             // infection time t is smaller than a potential infection time by another neighbor AND
-            // finection time t is smaller or equal to the time of inference
+            // infection time t is smaller or equal to the time of inference
 			if ((t < n[me].time) && (t < n[you].time) && (t <= g.T)) {
 				// ... then set you's infection time to t
                 n[you].time = t;
+                // ... store who it was infected by
+                n[you].infby = me;
 				// if not listed before, then extend the heap
                 if (n[you].heap == NONE) { 
 					g.heap[++g.nheap] = you;
@@ -68,10 +70,12 @@ void sir (unsigned int source) {
 	
 	g.t = 0.0;
 	g.s = 0;
+    g.r0 = 0;
 	
 	// initialize
 	for (i = 0; i < g.n; i++) {
 		n[i].heap = NONE;
+        n[i].infby = NONE;
 		n[i].time = DBL_MAX; // to a large value
 	}
 
@@ -83,6 +87,9 @@ void sir (unsigned int source) {
 
 	// run the outbreak
 	while (g.nheap) infect();
+    
+    // compute R0 of current run
+    for (i = 0; i < g.n; i++) if (n[i].infby == source) g.r0++; 
     
     // print source node
     printf("%d\n", source);
@@ -110,8 +117,9 @@ void sir (unsigned int source) {
 // main function handling input
 
 int main (int argc, char *argv[]) {
+    
 	unsigned int i, j, sim_per_seed;
-    double ss1 = 0.0;
+    double ss1 = 0.0, ss2 = 0.0; //ss1 is used for avg. outbreak size and ss2 is used for avg. R0
 	// double st1 = 0.0, st2 = 0.0, ss1 = 0.0, ss2 = 0.0; // for averages
 	FILE *fp;
 	
@@ -152,23 +160,17 @@ int main (int argc, char *argv[]) {
             // start SIR process from source i
             sir(i);
             ss1 += (double) g.s;
+            ss2 += (double) g.r0;
         }
-		// saving stats for averages
-		// ss1 += (double) g.s;
-		// ss2 += SQ((double) g.s);
-		// st1 += g.t;
-		// st2 += SQ(g.t);
 	}
 
 	// make averages
 	ss1 /= (g.n * sim_per_seed);
-	// ss2 /= NAVG;
-	// st1 /= NAVG;
-	// st2 /= NAVG;
+	ss2 /= (g.n * sim_per_seed);
 
 	// print result
 	printf("Avg. outbreak size: %g\n", ss1);
-	// printf("avg. time to extinction: %g (%g)\n", st1, sqrt((st2 - SQ(st1))));
+    printf("Avg. R0: %g\n", ss2);
 
 	// cleaning up
 	for (i = 0; i < g.n; i++) free(n[i].nb);

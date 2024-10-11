@@ -29,7 +29,7 @@ typedef struct GLOBALS {
 	// OTHER GLOBALS
 	unsigned int nheap, *heap;
 	// OUTBREAK STATS
-	unsigned int s;
+	unsigned int s, r0;
 	float t, T;
 	// FOR RNG
 	uint64_t state;
@@ -39,6 +39,7 @@ typedef struct GLOBALS {
 typedef struct NODE {
 	unsigned int deg, *nb; // degree and network neighbors
 	unsigned int heap;
+    unsigned int infby; // to store who a node way infected by (for R0 comp.)
 	float time;
 } NODE;
 

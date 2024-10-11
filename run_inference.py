@@ -26,7 +26,7 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 0.6
+BETA = 0.8
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 10
@@ -85,19 +85,22 @@ if __name__ == "__main__":
 	# Decode the C output
 	a = out.decode().split('\n')
 
-	# Print avg. outbreak size to console
-	# The average outbreak size is given in the second to last list element.
+	# Print avg. outbreak size and R0 to console.
+	# The average outbreak size is given in the third to last list element.
+	# The average R0 is given in the second to last list element.
 	# The last list element is always an empty string ('').
+	print('============================')
+	print(a[len(a)-3])
 	print(a[len(a)-2])
 
 	# Store simulation results in numpy format
 	# For the sources, we only want every other element starting with the first one ([::2])
 	# For the states, we only want every other element starting with the second ([1::2])
 	# Truth values (sources)
-	y = torch.tensor(list(map(int, a[:len(a)-2][::2])), dtype=torch.int64)
+	y = torch.tensor(list(map(int, a[:len(a)-3][::2])), dtype=torch.int64)
 
 	# Node feature tensor
-	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-2][1::2]], dtype=torch.float32)
+	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
 
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
