@@ -102,6 +102,9 @@ if __name__ == "__main__":
 	# Node feature tensor
 	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
 
+	# Count number of simulation runs with only one infected node
+	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes - 1).sum()}')
+
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
 	# =========================================================

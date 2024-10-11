@@ -33,7 +33,7 @@ NU = 1.0
 T = 2.0
 SIM_PER_SEED = 100
 # HIDDEN_CHANNELS
-NEPOCHS = 100
+NEPOCHS = 10
 LEARNING_RATE = 0.001
 BATCH_SIZE = 64
 PATIENCE = 5 # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
@@ -125,6 +125,9 @@ if __name__ == "__main__":
 
 	# Node feature tensor
 	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
+
+	# Count number of simulation runs with only one infected node
+	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes - 1).sum()}')
 
 	# Store simulation results in numpy format
 	# For the sources, we only want every other element starting with the first one ([::2])
