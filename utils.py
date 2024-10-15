@@ -2,6 +2,8 @@
 # Utility functions
 # --------------------------------------------------------------------------
 
+import numpy as np
+
 def one_hot(size, index):
     # Create a list of zeros with the given size
     one_hot_list = [0] * size
@@ -25,4 +27,3 @@ class EarlyStopper:
             if self.counter >= self.patience:
                 return True
         return False
-    

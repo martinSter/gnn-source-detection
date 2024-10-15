@@ -18,7 +18,7 @@ from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
 from model import GCN, GCNSkip
 from evaluate import update, print_results
-from benchmarks import jordan_center, iba
+from benchmarks import jordan_center, iba, soft_margin
 from utils import one_hot
 
 from torch_geometric.loader import DataLoader
@@ -75,10 +75,10 @@ if __name__ == "__main__":
 	# Simulate outbreaks (call to C code in /sir):
 	# This simulates a continuous-time SIR model with exponentially distributed
 	# times until infection (per link) and exponentially distributed time until
-	# recovery. The recovery rate is by default set to 1 and we only need to 
+	# recovery. The recovery rate is by default set to 1 and we only need to
 	# provide the infection rate beta. For a different recovery rate nu, we can
-	# just provide a modified beta (beta = intended beta / nu) and T 
-	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
+	# just provide a modified beta (beta = intended beta / nu) and T
+	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide
 	# the C code the value beta = 2/0.5 = 4.
 	out = check_output(['sir/sir', dirname + '/graph.csv', str(BETA/NU), str(T/NU), str(SIM_PER_SEED), str(getrandbits(64))])
 
@@ -103,7 +103,7 @@ if __name__ == "__main__":
 	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
 
 	# Count number of simulation runs with only one infected node
-	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes - 1).sum()}')
+	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
 
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
@@ -166,10 +166,10 @@ if __name__ == "__main__":
 		# Get the one-hot encoded states for the current test data point.
 		states_current = X[idx,:,:]
 		# We need to get indices of infection subgraph for Jordan center method.
-		inf_rec = (states_current[:,0] == 0.0)
+		inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
 		# Apply Jordan center method (Zhu & Ying).
 		# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
-		out = jordan_center(G, inf_rec.argwhere().flatten().tolist())
+		out = jordan_center(G, inf_rec)
 		# Update evaluation measures in dict.
 		update(y[idx], G, out, res_jordan)
 
@@ -191,10 +191,11 @@ if __name__ == "__main__":
 	for idx in range(n):
 		# Get the one-hot encoded states for the current test data point.
 		states_current = X[idx,:,:]
-		# We need to get indices of infection subgraph for Jordan center method.
+		# We need to get indices of infection subgraph.
 		inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-		# Forward pass to compute model predictions.
+		# Run IBA for all possible sources.
 		out = iba(G, inf_rec, BETA, NU, T, states_current)
+		#out = jordan_center(G, inf_rec)
 		# Update evaluation measures in dict.
 		update(y[idx], G, out, res_iba)
 
@@ -207,4 +208,34 @@ if __name__ == "__main__":
 	print_results(res_iba)
 
 	# =========================================================
-	# ANTULOV-FANTULIN ET AL. ---------------------------------
+	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
+
+	# Import the training set used for GNN training.
+	# Since this forms the basis for the soft margin estim. too.
+	X_sim = torch.load(dirname + "/X.pt")
+
+	# Dictionary to store results in.
+	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+
+	# Iterate over data in test dataset to compute model predictions.
+	for idx in range(n):
+		# Get the one-hot encoded states for the current test data point.
+		states_current = X[idx,:,:]
+		# We need to get indices of susceptible nodes.
+		susceptible = (states_current[:,0] == 1.0)
+		# Run the soft margin estimator.
+		out = soft_margin(X_sim, states_current, 0.25)
+		# Set susceptible nodes to neg. infinity such that they
+		# are not considered as sources.
+		out[:,susceptible] = -float('inf')
+		# Update evaluation measures in dict.
+		update(y[idx], G, out, res_sme)
+
+	# Divide all values in results dict by size of test dataset (= averaging).
+	res_sme = {key: value/n for key, value in res_sme.items()}
+
+	# Print results to console.
+	print('============================')
+	print('SOFT MARGIN RESULTS')
+	print_results(res_sme)
+

@@ -27,14 +27,6 @@ def jordan_center(G, infected):
     # Return out.
     return out
 
-def rozenshtein(G, infected):
-    # G: NetworkX graph
-    # infected: list of infected nodes
-    # ======================================================
-    # Return out.
-    #return out
-    raise NotImplementedError
-
 def iba(G, infected, beta, nu, T, states_onehot):
     # Initialize a torch tensor with neg. infinity values.
     # This makes sure that IBA method gives the same output as GNN.
@@ -56,3 +48,43 @@ def iba(G, infected, beta, nu, T, states_onehot):
     # Return out
     return out
 
+def soft_margin(X, states_onehot, a):
+    # X: tensor with training data
+    # infected: list of infected nodes
+    # ======================================================
+    # First store number of training examples and number of nodes.
+    n_sim, n_nodes, _ = X.shape
+    # Here we compute the number of training examples per seed node.
+    n_per_node = int(n_sim / n_nodes)
+    # Reduce tensor so that we only get boolean rows that
+    # indicate which nodes are infected. Example: for ICELAND
+    # network with 75 nodes and 100 sim. per seed, we get now
+    # a tensor of shape (7500, 75).
+    X = X[:,:,0] == 0
+    # For the ground truth we do the same as the goal is to
+    # have a boolean 1D array indicating the infected nodes.
+    inf = states_onehot[:,0] == 0
+    # Compute the intersections and unions of training
+    # examples with ground truth.
+    jinter = torch.logical_and(X, inf).sum(dim=1)
+    junion = torch.logical_or(X, inf).sum(dim=1)
+    # Compute Jaccard similarity. Example: for the ICELAND
+    # network 'out' has shape (7500,).
+    out = jinter / junion
+    # This implements equation (3) in Antulov-Fantulin et al.
+    # paper. Parameter 'a' is the convergence parameter.
+    out = torch.exp((-(out - 1)**2) / a)
+    # Currently, out contains the weighted terms for all source nodes.
+    # We now need to sum them up per seed node. The sums then need to
+    # be normalized by the number of examples per seed node.
+    out = np.add.reduceat(out, np.arange(0, int(n_sim), n_per_node)) / n_per_node
+    # Return out but unsqueeze such that it is a row vector.
+    return out.unsqueeze(0)
+
+def rozenshtein(G, infected):
+    # G: NetworkX graph
+    # infected: list of infected nodes
+    # ======================================================
+    # Return out.
+    #return out
+    raise NotImplementedError

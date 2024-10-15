@@ -127,7 +127,7 @@ if __name__ == "__main__":
 	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
 
 	# Count number of simulation runs with only one infected node
-	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes - 1).sum()}')
+	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
 
 	# Store simulation results in numpy format
 	# For the sources, we only want every other element starting with the first one ([::2])
