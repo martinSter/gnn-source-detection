@@ -32,33 +32,44 @@ class GCN(torch.nn.Module):
 		return x
 
 class GCNSkip(torch.nn.Module):
-	def __init__(self, num_node_features, hidden_channels, num_classes):
+	def __init__(self, num_layers, num_node_features, hidden_channels, num_classes):
 		super(GCNSkip, self).__init__()
-		torch.manual_seed(12345)
-		self.conv1 = GraphConv(num_node_features, hidden_channels)
-		self.bn1 = BatchNorm(hidden_channels)
-		self.conv2 = GraphConv(hidden_channels, hidden_channels)
-		self.bn2 = BatchNorm(hidden_channels)
-		self.conv3 = GraphConv(hidden_channels, hidden_channels)
-		self.bn3 = BatchNorm(hidden_channels)
+
+		# This code is partially inspired by code by Rodrigo Haddad:
+		# https://github.com/rodrigohaddad/multiple-source-detector-gnn/tree/main
+
+		# Initialize lists for layers and activations.
+		self.convs = torch.nn.ModuleList()
+
+		# Save num_layers in self.
+		self.num_layers = num_layers
+
+		# Create layers based on num_layers.
+		for l in range(num_layers):
+			# Input size is different for first layer.
+			in_channels = num_node_features if l == 0 else hidden_channels
+			# Append layer to list.
+			self.convs.append(GraphConv(in_channels, hidden_channels))
+
+		# Define linear layer.
 		self.lin = Linear(hidden_channels, num_classes)
 
 	def forward(self, x, edge_index, batch):
-		# 1. Obtain node embeddings
-		x = self.conv1(x, edge_index)
-		x = self.bn1(x)
-		x = x.relu()
-		x = self.conv2(x, edge_index)
-		x = self.bn2(x)
-		x = x.relu()
-		x = self.conv3(x, edge_index)
-		x = self.bn3(x)
 
-		# 2. Readout layer
+		# Iterate over layers.
+		for i, conv in enumerate(self.convs):
+			# Set up layer
+			x = conv(x, edge_index)
+			# If it is not the last conv layer...
+			if i != self.num_layers - 1:
+				# then add activation.
+				x = x.relu()
+
+		# Readout layer.
 		x = global_mean_pool(x, batch)
 
 		# 3. Apply a final classifier
-		x = F.dropout(x, p=0.5, training=self.training)
+		#x = F.dropout(x, p=0.5, training=self.training)
 		x = self.lin(x)
 		x = F.log_softmax(x, dim=1)
 		return x

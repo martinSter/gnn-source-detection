@@ -160,7 +160,7 @@ if __name__ == "__main__":
 
 	# Initialize the model architecture
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
+	model = GCNSkip(num_layers=5, num_node_features=3, hidden_channels=64, num_classes=n_nodes)
 
 	# Print model to console
 	print('============================')
