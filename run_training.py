@@ -33,7 +33,7 @@ NU = 1.0
 T = 2.0
 SIM_PER_SEED = 100
 # HIDDEN_CHANNELS
-NEPOCHS = 10
+NEPOCHS = 50
 LEARNING_RATE = 0.001
 BATCH_SIZE = 64
 PATIENCE = 5 # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
