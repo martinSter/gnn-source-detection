@@ -3,7 +3,7 @@ import torch.nn.functional as F
 from torch.nn import Linear
 from torch_geometric.nn.norm import BatchNorm
 from torch_geometric.nn import GCNConv, GraphConv
-from torch_geometric.nn import global_mean_pool, global_add_pool
+from torch_geometric.nn import global_mean_pool, global_max_pool
 
 class GCN(torch.nn.Module):
 	def __init__(self, num_node_features, hidden_channels, num_classes):
@@ -62,14 +62,21 @@ class GCNSkip(torch.nn.Module):
 			x = conv(x, edge_index)
 			# If it is not the last conv layer...
 			if i != self.num_layers - 1:
-				# then add activation.
+				# then add activation
 				x = x.relu()
+				# and some dropout.
+				x = F.dropout(x, p=0.05, training=self.training)
 
-		# Readout layer.
+		# Readout layer
 		x = global_mean_pool(x, batch)
 
-		# 3. Apply a final classifier
-		#x = F.dropout(x, p=0.5, training=self.training)
+		# Dropout
+		x = F.dropout(x, p=0.2, training=self.training)
+
+		# Linear layer
 		x = self.lin(x)
+
+		# Log-softmax
 		x = F.log_softmax(x, dim=1)
+
 		return x

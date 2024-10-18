@@ -26,10 +26,12 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 0.8
+BETA = 1.4
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 10
+LAYERS = 4
+HIDDEN_CHANNELS = 128
 
 # =========================================================
 
@@ -112,7 +114,7 @@ if __name__ == "__main__":
 	# Initialize the model architecture.
 	# WARNING: number of features is hardcoded for now.
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
+	model = GCNSkip(num_layers=LAYERS, num_node_features=3, hidden_channels=HIDDEN_CHANNELS, num_classes=n_nodes)
 
 	# Load trained model weights from file.
 	model.load_state_dict(torch.load(dirname + '/model_weights.pth', weights_only=True))

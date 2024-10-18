@@ -10,6 +10,7 @@ import time
 import torch
 import numpy as np
 import networkx as nx
+import matplotlib.pyplot as plt
 from sys import argv
 from pathlib import Path
 from subprocess import check_output
@@ -20,7 +21,7 @@ from dataset import EpiDataset
 from model import GCN, GCNSkip
 from evaluate import update, print_results
 from benchmarks import jordan_center
-from utils import one_hot, EarlyStopper
+from utils import one_hot, EarlyStopper, plot_train_valid_curves
 
 from sklearn.model_selection import train_test_split
 from torch_geometric.loader import DataLoader
@@ -28,15 +29,16 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 0.8
+BETA = 1.4
 NU = 1.0
 T = 2.0
-SIM_PER_SEED = 100
-# HIDDEN_CHANNELS
-NEPOCHS = 50
+SIM_PER_SEED = 200
+NEPOCHS = 20
 LEARNING_RATE = 0.001
 BATCH_SIZE = 64
 PATIENCE = 5 # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
+LAYERS = 4
+HIDDEN_CHANNELS = 128
 
 if __name__ == "__main__":
 
@@ -63,6 +65,8 @@ if __name__ == "__main__":
 	f.write('NEPOCHS = ' + str(NEPOCHS) + '\n')
 	f.write('LEARNING_RATE = ' + str(LEARNING_RATE) + '\n')
 	f.write('BATCH_SIZE = ' + str(BATCH_SIZE) + '\n')
+	f.write('LAYERS = ' + str(LAYERS) + '\n')
+	f.write('HIDDEN_CHANNELS = ' + str(HIDDEN_CHANNELS) + '\n')
 	f.close()
 
 	# =========================================================
@@ -160,7 +164,7 @@ if __name__ == "__main__":
 
 	# Initialize the model architecture
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_layers=5, num_node_features=3, hidden_channels=64, num_classes=n_nodes)
+	model = GCNSkip(num_layers=LAYERS, num_node_features=3, hidden_channels=HIDDEN_CHANNELS, num_classes=n_nodes)
 
 	# Print model to console
 	print('============================')
@@ -225,6 +229,10 @@ if __name__ == "__main__":
 	# Initialize early stopping
 	early_stopper = EarlyStopper(patience=PATIENCE, min_delta=0)
 
+	# Emtpy lists for results
+	list_train_res = []
+	list_valid_res = []
+
 	print('============================')
 
 	# Actual training (iteration over epochs)
@@ -234,11 +242,17 @@ if __name__ == "__main__":
 		# Compute accuracy on train and test
 		train_res = test(train_loader)
 		valid_res = test(valid_loader)
+		# Append results to lists for plotting
+		list_train_res.append(train_res)
+		list_valid_res.append(valid_res)
 		# Print results to console
 		print(f'Epoch: {epoch:03d}, Train Acc: {train_res[0]:.4f}, Train Loss: {train_res[1]:.4f}, Val. Acc: {valid_res[0]:.4f}, Val. Loss: {valid_res[1]:.4f}')
 		# Checky if we stop training early
 		if early_stopper.early_stop(valid_res[1]):
 			break
+    
+    # Plot training curves
+	plot_train_valid_curves(list_train_res, list_valid_res, dirname)
 
 	# Save model weights
 	torch.save(model.state_dict(), dirname + '/model_weights.pth')
