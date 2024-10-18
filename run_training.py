@@ -29,7 +29,7 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 1.4
+BETA = 0.1
 NU = 1.0
 T = 2.0
 SIM_PER_SEED = 200
@@ -37,7 +37,7 @@ NEPOCHS = 20
 LEARNING_RATE = 0.001
 BATCH_SIZE = 64
 PATIENCE = 5 # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
-LAYERS = 4
+LAYERS = 2
 HIDDEN_CHANNELS = 128
 
 if __name__ == "__main__":

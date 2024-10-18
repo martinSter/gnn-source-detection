@@ -47,10 +47,10 @@ def create_nwk (args):
             # Return the graph
             return G
         # ============================================
-        # ICELAND GRAPH
-        case "ICELAND":
+        # EMPIRICAL GRAPHS
+        case "CONFERENCE" | "DOLPHIN" | "FRATERNITY" | "HIGHSCHOOL" | "ICELAND" | "KARATE" | "POWERGRID":
             # Open the file with edge list
-            with open('nwk/iceland.lnk') as f:
+            with open('nwk/' + model.lower() + '.csv') as f:
                 lines = f.readlines()
             # Create the edge list
             elist = [list(map(int, line.strip().split())) for line in lines]
