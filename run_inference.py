@@ -5,6 +5,7 @@
 # Import libraries
 import os
 import sys
+import yaml
 import time
 import torch
 import numpy as np
@@ -26,12 +27,7 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 1.4
-NU = 1.0
-T = 2.0
 SIM_PER_SEED = 10
-LAYERS = 4
-HIDDEN_CHANNELS = 128
 
 # =========================================================
 
@@ -44,6 +40,10 @@ if __name__ == "__main__":
 
 	# Path to data directory
 	dirname = 'data/' + argv[1]
+
+	# Load parameters from YAML file
+	with open(dirname + "/config.yaml", "r") as fp:
+		p = yaml.safe_load(fp)
 
 	# =========================================================
 	# INPUT GRAPH ---------------------------------------------
@@ -82,7 +82,8 @@ if __name__ == "__main__":
 	# just provide a modified beta (beta = intended beta / nu) and T
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide
 	# the C code the value beta = 2/0.5 = 4.
-	out = check_output(['sir/sir', dirname + '/graph.csv', str(BETA/NU), str(T/NU), str(SIM_PER_SEED), str(getrandbits(64))])
+	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
+	out = check_output(['sir/sir', dirname + '/graph.csv', str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(SIM_PER_SEED), str(getrandbits(64))])
 
 	# Decode the C output
 	a = out.decode().split('\n')
@@ -114,7 +115,7 @@ if __name__ == "__main__":
 	# Initialize the model architecture.
 	# WARNING: number of features is hardcoded for now.
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_layers=LAYERS, num_node_features=3, hidden_channels=HIDDEN_CHANNELS, num_classes=n_nodes)
+	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=3, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
 
 	# Load trained model weights from file.
 	model.load_state_dict(torch.load(dirname + '/model_weights.pth', weights_only=True))
@@ -127,6 +128,7 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Number of test examples
+	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
 	n = n_nodes * SIM_PER_SEED
 
 	# =========================================================
@@ -196,7 +198,7 @@ if __name__ == "__main__":
 		# We need to get indices of infection subgraph.
 		inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
 		# Run IBA for all possible sources.
-		out = iba(G, inf_rec, BETA, NU, T, states_current)
+		out = iba(G, inf_rec, p["BETA"], p["NU"], p["T"], states_current)
 		#out = jordan_center(G, inf_rec)
 		# Update evaluation measures in dict.
 		update(y[idx], G, out, res_iba)

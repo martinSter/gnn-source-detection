@@ -29,16 +29,18 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Important parameters
-BETA = 0.1
-NU = 1.0
-T = 2.0
-SIM_PER_SEED = 200
-NEPOCHS = 20
-LEARNING_RATE = 0.001
-BATCH_SIZE = 64
-PATIENCE = 5 # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
-LAYERS = 2
-HIDDEN_CHANNELS = 128
+p = {
+	"BETA": 0.1,
+	"NU": 1.0,
+	"T": 2.0,
+	"SIM_PER_SEED": 200,
+	"NEPOCHS": 10,
+	"LEARNING_RATE": 0.001,
+	"BATCH_SIZE": 64,
+	"PATIENCE": 5, # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
+	"LAYERS": 2,
+	"HIDDEN_CHANNELS": 128
+}
 
 if __name__ == "__main__":
 
@@ -55,20 +57,6 @@ if __name__ == "__main__":
 	dirname = 'data/dataset_' + str(int(time.time()))
 	os.makedirs(dirname)
 
-	# Create a README file with all parameter values
-	f = open(dirname + "/README.txt", "w")
-	f.write('BETA = ' + str(BETA) + '\n')
-	f.write('NU = ' + str(NU) + '\n')
-	f.write('T = ' + str(T) + '\n')
-	f.write('SIM_PER_SEED = ' + str(SIM_PER_SEED) + '\n')
-	f.write('GRAPH_TYPE = ' + args["graph"] + '\n')
-	f.write('NEPOCHS = ' + str(NEPOCHS) + '\n')
-	f.write('LEARNING_RATE = ' + str(LEARNING_RATE) + '\n')
-	f.write('BATCH_SIZE = ' + str(BATCH_SIZE) + '\n')
-	f.write('LAYERS = ' + str(LAYERS) + '\n')
-	f.write('HIDDEN_CHANNELS = ' + str(HIDDEN_CHANNELS) + '\n')
-	f.close()
-
 	# =========================================================
 	# INPUT GRAPH ---------------------------------------------
 	# =========================================================
@@ -82,9 +70,13 @@ if __name__ == "__main__":
 	avg_deg = np.mean([v for k, v in G.degree()])
 	g_diame = nx.diameter(G.subgraph(max(nx.connected_components(G), key=len)).copy())
 
-	# Add to README
-	with open(dirname + "/README.txt", "a") as f:
-		f.write('GRAPH_SIZE = ' + str(n_nodes) + '\n')
+	# Add to dict with parameters
+	p["GRAPH_SIZE"] = n_nodes
+
+	# Export YAML file with import configuration parameters
+	# so that it can be imported during the inference phase.
+	with open(dirname + '/config.yaml', 'w') as outfile:
+		yaml.dump(p, outfile)
 
 	# Print stats to console
 	print('============================')
@@ -111,7 +103,7 @@ if __name__ == "__main__":
 	# just provide a modified beta (beta = intended beta / nu) and T 
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
 	# the C code the value beta = 2/0.5 = 4.
-	out = check_output(['sir/sir', dirname + "/graph.csv", str(BETA/NU), str(T/NU), str(SIM_PER_SEED), str(getrandbits(64))])
+	out = check_output(['sir/sir', dirname + "/graph.csv", str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(p["SIM_PER_SEED"]), str(getrandbits(64))])
 
 	# Decode the C output
 	a = out.decode().split('\n')
@@ -144,7 +136,7 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
-	indices = torch.arange(n_nodes * SIM_PER_SEED)
+	indices = torch.arange(n_nodes * p["SIM_PER_SEED"])
 	# Sample the indices for stratified train-valid split.
 	train_indices, valid_indices = train_test_split(indices, test_size=1/10, stratify=y)
 
@@ -155,8 +147,8 @@ if __name__ == "__main__":
 	# Create the mini-batches
 	# Why do we create mini-batches for validation set too?
 	# Because we can then use the test() function for both the training and the validation set.
-	train_loader = DataLoader(train_indices, batch_size=BATCH_SIZE, shuffle=True)
-	valid_loader = DataLoader(valid_indices, batch_size=BATCH_SIZE, shuffle=False)
+	train_loader = DataLoader(train_indices, batch_size=p["BATCH_SIZE"], shuffle=True)
+	valid_loader = DataLoader(valid_indices, batch_size=p["BATCH_SIZE"], shuffle=False)
 
 	# =========================================================
 	# TRAINING ------------------------------------------------
@@ -164,14 +156,14 @@ if __name__ == "__main__":
 
 	# Initialize the model architecture
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_layers=LAYERS, num_node_features=3, hidden_channels=HIDDEN_CHANNELS, num_classes=n_nodes)
+	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=3, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
 
 	# Print model to console
 	print('============================')
 	print(model)
 
 	# Specify optimizer and learning rate
-	optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
+	optimizer = torch.optim.Adam(model.parameters(), lr=p["LEARNING_RATE"])
 
 	# Training function
 	def train(loader):
@@ -227,7 +219,7 @@ if __name__ == "__main__":
 		return correct / len(loader.dataset), loss / len(loader.dataset)
 
 	# Initialize early stopping
-	early_stopper = EarlyStopper(patience=PATIENCE, min_delta=0)
+	early_stopper = EarlyStopper(patience=p["PATIENCE"], min_delta=0)
 
 	# Emtpy lists for results
 	list_train_res = []
@@ -236,7 +228,7 @@ if __name__ == "__main__":
 	print('============================')
 
 	# Actual training (iteration over epochs)
-	for epoch in range(1, NEPOCHS + 1):
+	for epoch in range(1, p["NEPOCHS"] + 1):
 		# Train model
 		train(train_loader)
 		# Compute accuracy on train and test
@@ -250,8 +242,8 @@ if __name__ == "__main__":
 		# Checky if we stop training early
 		if early_stopper.early_stop(valid_res[1]):
 			break
-    
-    # Plot training curves
+
+	# Plot training curves
 	plot_train_valid_curves(list_train_res, list_valid_res, dirname)
 
 	# Save model weights
