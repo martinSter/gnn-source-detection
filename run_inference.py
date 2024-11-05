@@ -41,6 +41,9 @@ if __name__ == "__main__":
 	# Path to data directory
 	dirname = 'data/' + argv[1]
 
+	# Create a subdirectory for inference results
+	os.makedirs(dirname + '/inference')
+
 	# Load parameters from YAML file
 	with open(dirname + "/config.yaml", "r") as fp:
 		p = yaml.safe_load(fp)
@@ -108,6 +111,10 @@ if __name__ == "__main__":
 	# Count number of simulation runs with only one infected node
 	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
 
+	# Store simulation results in inference directory
+	torch.save(y, dirname + "/inference/y.pt")
+	torch.save(X, dirname + "/inference/X.pt")
+
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
 	# =========================================================
@@ -137,19 +144,21 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Iterate over data in test dataset to compute model predictions.
-	for idx in range(n):
-        # Get the one-hot encoded states for the current test data point.
-		states_current = X[idx,:,:]
-		# We need to get indices of susceptible nodes.
-		susceptible = (states_current[:,0] == 1.0)
-		# Forward pass to compute model predictions.
-		out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
-		# Set susceptible nodes to neg. infinity such that they
-		# are not considered as sources.
-		out[:,susceptible] = -float('inf')
-		# Update evaluation measures in dict.
-		update(y[idx], G, out, res_gnn)
+	# Open txt file for results
+	with open(dirname + '/inference/results_GNN.txt', 'w') as resfile:
+		# Iterate over data in test dataset to compute model predictions.
+		for idx in range(n):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of susceptible nodes.
+			susceptible = (states_current[:,0] == 1.0)
+			# Forward pass to compute model predictions.
+			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
+			# Set susceptible nodes to neg. infinity such that they
+			# are not considered as sources.
+			out[:,susceptible] = -float('inf')
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_gnn, resfile)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_gnn = {key: value/n for key, value in res_gnn.items()}
@@ -165,17 +174,19 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_jordan = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Iterate over data in test dataset and apply Jordan center method.
-	for idx in range(n):
-		# Get the one-hot encoded states for the current test data point.
-		states_current = X[idx,:,:]
-		# We need to get indices of infection subgraph for Jordan center method.
-		inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-		# Apply Jordan center method (Zhu & Ying).
-		# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
-		out = jordan_center(G, inf_rec)
-		# Update evaluation measures in dict.
-		update(y[idx], G, out, res_jordan)
+	# Open txt file for results
+	with open(dirname + '/inference/results_JORDAN.txt', 'w') as resfile:
+		# Iterate over data in test dataset and apply Jordan center method.
+		for idx in range(n):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of infection subgraph for Jordan center method.
+			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+			# Apply Jordan center method (Zhu & Ying).
+			# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
+			out = jordan_center(G, inf_rec)
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_jordan, resfile)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_jordan = {key: value/n for key, value in res_jordan.items()}
@@ -191,17 +202,19 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_iba = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Iterate over data in test dataset to compute model predictions.
-	for idx in range(n):
-		# Get the one-hot encoded states for the current test data point.
-		states_current = X[idx,:,:]
-		# We need to get indices of infection subgraph.
-		inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-		# Run IBA for all possible sources.
-		out = iba(G, inf_rec, p["BETA"], p["NU"], p["T"], states_current)
-		#out = jordan_center(G, inf_rec)
-		# Update evaluation measures in dict.
-		update(y[idx], G, out, res_iba)
+	# Open txt file for results
+	with open(dirname + '/inference/results_IBA.txt', 'w') as resfile:
+		# Iterate over data in test dataset to compute model predictions.
+		for idx in range(n):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of infection subgraph.
+			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+			# Run IBA for all possible sources.
+			out = iba(G, inf_rec, p["BETA"], p["NU"], p["T"], states_current)
+			#out = jordan_center(G, inf_rec)
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_iba, resfile)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_iba = {key: value/n for key, value in res_iba.items()}
@@ -221,19 +234,21 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Iterate over data in test dataset to compute model predictions.
-	for idx in range(n):
-		# Get the one-hot encoded states for the current test data point.
-		states_current = X[idx,:,:]
-		# We need to get indices of susceptible nodes.
-		susceptible = (states_current[:,0] == 1.0)
-		# Run the soft margin estimator.
-		out = soft_margin(X_sim, states_current, 0.25)
-		# Set susceptible nodes to neg. infinity such that they
-		# are not considered as sources.
-		out[:,susceptible] = -float('inf')
-		# Update evaluation measures in dict.
-		update(y[idx], G, out, res_sme)
+	# Open txt file for results
+	with open(dirname + '/inference/results_SME.txt', 'w') as resfile:
+		# Iterate over data in test dataset to compute model predictions.
+		for idx in range(n):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of susceptible nodes.
+			susceptible = (states_current[:,0] == 1.0)
+			# Run the soft margin estimator.
+			out = soft_margin(X_sim, states_current, 0.25)
+			# Set susceptible nodes to neg. infinity such that they
+			# are not considered as sources.
+			out[:,susceptible] = -float('inf')
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_sme, resfile)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_sme = {key: value/n for key, value in res_sme.items()}

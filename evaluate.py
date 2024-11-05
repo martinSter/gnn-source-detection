@@ -64,12 +64,21 @@ def reciprocal_rank(predictions, true_source):
 	return float(1.0 / ranks[int(true_source.item())])
 
 # Function to update all evaluation measures in a dict.
-def update(label, graph, predictions, results_dict):
-	results_dict['top-1'] += int(top_k(predictions, label, 1))
-	results_dict['top-3'] += int(top_k(predictions, label, 3))
-	results_dict['top-5'] += int(top_k(predictions, label, 5))
-	results_dict['aed'] += error_distance(graph, predictions, label)
-	results_dict['arr'] += reciprocal_rank(predictions, label)
+def update(label, graph, predictions, results_dict, resfile):
+	# Compute performance measures
+	t1 = int(top_k(predictions, label, 1))
+	t3 = int(top_k(predictions, label, 3))
+	t5 = int(top_k(predictions, label, 5))
+	ed = error_distance(graph, predictions, label)
+	rr = reciprocal_rank(predictions, label)
+	# Add results to file
+	resfile.write("{}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr))
+	# Add measures to dict
+	results_dict['top-1'] += t1
+	results_dict['top-3'] += t3
+	results_dict['top-5'] += t5
+	results_dict['aed'] += ed
+	results_dict['arr'] += rr
 
 # Function to print results to console.
 def print_results(results_dict):

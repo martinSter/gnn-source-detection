@@ -30,15 +30,15 @@ import torch.nn.functional as F
 
 # Important parameters
 p = {
-	"BETA": 0.1,
+	"BETA": 1.0,
 	"NU": 1.0,
 	"T": 2.0,
 	"SIM_PER_SEED": 200,
-	"NEPOCHS": 10,
+	"NEPOCHS": 100,
 	"LEARNING_RATE": 0.001,
-	"BATCH_SIZE": 64,
+	"BATCH_SIZE": 128,
 	"PATIENCE": 5, # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
-	"LAYERS": 2,
+	"LAYERS": 4,
 	"HIDDEN_CHANNELS": 128
 }
 
@@ -54,7 +54,7 @@ if __name__ == "__main__":
 		args = yaml.safe_load(fp)
 
 	# Create a subdirectory for results and network file based on Linux timestamp
-	dirname = 'data/dataset_' + str(int(time.time()))
+	dirname = 'data/results_' + str(int(time.time()))
 	os.makedirs(dirname)
 
 	# =========================================================
@@ -71,6 +71,7 @@ if __name__ == "__main__":
 	g_diame = nx.diameter(G.subgraph(max(nx.connected_components(G), key=len)).copy())
 
 	# Add to dict with parameters
+	p["GRAPH"] = args["graph"]
 	p["GRAPH_SIZE"] = n_nodes
 
 	# Export YAML file with import configuration parameters
