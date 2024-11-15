@@ -154,6 +154,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Forward pass to compute model predictions.
 			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
+			# Output the (softmax) probability distribution
+			resfile.write(', '.join(map(str, (np.exp(i) for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')
