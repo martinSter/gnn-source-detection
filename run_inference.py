@@ -19,7 +19,7 @@ from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
 from model import GCN, GCNSkip
 from evaluate import update, print_results
-from benchmarks import jordan_center, iba, soft_margin
+from benchmarks import jordan_center, iba, soft_margin, mcs_mean_field
 from utils import one_hot
 
 from torch_geometric.loader import DataLoader
@@ -260,3 +260,32 @@ if __name__ == "__main__":
 	print('SOFT MARGIN RESULTS')
 	print_results(res_sme)
 
+	# =========================================================
+	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
+
+	# Dictionary to store results in.
+	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+
+	# Open txt file for results
+	with open(dirname + '/inference/results_MCS.txt', 'w') as resfile:
+		# Iterate over data in test dataset to compute model predictions.
+		for idx in range(n):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of susceptible nodes.
+			susceptible = (states_current[:,0] == 1.0)
+			# Run the soft margin estimator.
+			out = mcs_mean_field(X_sim, states_current)
+			# Set susceptible nodes to neg. infinity such that they
+			# are not considered as sources.
+			out[:,susceptible] = -float('inf')
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_mcs, resfile)
+
+	# Divide all values in results dict by size of test dataset (= averaging).
+	res_mcs = {key: value/n for key, value in res_mcs.items()}
+
+	# Print results to console.
+	print('============================')
+	print('MCS MEAN-FIELD RESULTS')
+	print_results(res_mcs)

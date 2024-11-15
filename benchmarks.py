@@ -50,7 +50,8 @@ def iba(G, infected, beta, nu, T, states_onehot):
 
 def soft_margin(X, states_onehot, a):
     # X: tensor with training data
-    # infected: list of infected nodes
+    # states_onehot: states of nodes one-hot encoded
+    # a: convergence parameter
     # ======================================================
     # First store number of training examples and number of nodes.
     n_sim, n_nodes, _ = X.shape
@@ -78,6 +79,28 @@ def soft_margin(X, states_onehot, a):
     # We now need to sum them up per seed node. The sums then need to
     # be normalized by the number of examples per seed node.
     out = np.add.reduceat(out, np.arange(0, int(n_sim), n_per_node)) / n_per_node
+    # Return out but unsqueeze such that it is a row vector.
+    return out.unsqueeze(0)
+
+def mcs_mean_field(X, states_onehot):
+    # X: tensor with training data
+    # states_onehot: states of nodes one-hot encoded
+    # ======================================================
+    # First store number of training examples and number of nodes.
+    n_sim, n_nodes, _ = X.shape
+    # Here we compute the number of training examples per seed node.
+    n_per_node = int(n_sim / n_nodes)
+    # With this we sum up the simulation runs per seed node and divide
+    # by number of simulations to get the individual node state prob.
+    out = np.add.reduceat(X, np.arange(0, int(n_sim), n_per_node)) / n_per_node
+    # This creates a mask to read out the node state prob. of the
+    # observed states.
+    mask = states_onehot.reshape((1, n_nodes, 3)).expand(n_nodes, n_nodes, 3)
+    # Now we select according to the mask and respace properly.
+    out = torch.masked_select(out, (mask == 1)).reshape((n_nodes, n_nodes))
+    # Finally, we sum up the log-prob across columns to get
+    # the log-likelihoods for all seed nodes.
+    out = torch.log(out).sum(dim=1)
     # Return out but unsqueeze such that it is a row vector.
     return out.unsqueeze(0)
 
