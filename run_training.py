@@ -30,16 +30,16 @@ import torch.nn.functional as F
 
 # Important parameters
 p = {
-	"BETA": 1.0,
+	"BETA": 8.0,
 	"NU": 1.0,
-	"T": 2.0,
-	"SIM_PER_SEED": 200,
+	"T": 0.25,
+	"SIM_PER_SEED": 1000,
 	"NEPOCHS": 100,
 	"LEARNING_RATE": 0.001,
 	"BATCH_SIZE": 128,
 	"PATIENCE": 5, # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
 	"LAYERS": 4,
-	"HIDDEN_CHANNELS": 128
+	"HIDDEN_CHANNELS": 256
 }
 
 if __name__ == "__main__":

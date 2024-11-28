@@ -74,7 +74,7 @@ def soft_margin(X, states_onehot, a):
     out = jinter / junion
     # This implements equation (3) in Antulov-Fantulin et al.
     # paper. Parameter 'a' is the convergence parameter.
-    out = torch.exp((-(out - 1)**2) / a)
+    out = torch.exp((-(out - 1)**2) / a**2)
     # Currently, out contains the weighted terms for all source nodes.
     # We now need to sum them up per seed node. The sums then need to
     # be normalized by the number of examples per seed node.

@@ -26,8 +26,11 @@ from torch_geometric.loader import DataLoader
 from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
-# Important parameters
-SIM_PER_SEED = 10
+# Number of test simulations per source node.
+SIM_PER_SEED = 100
+# This makes sure that we always use the same test simulation runs.
+# At least for the same BETA and T values.
+RANDOM_SEED = 8496659531300382940
 
 # =========================================================
 
@@ -86,7 +89,7 @@ if __name__ == "__main__":
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide
 	# the C code the value beta = 2/0.5 = 4.
 	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
-	out = check_output(['sir/sir', dirname + '/graph.csv', str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(SIM_PER_SEED), str(getrandbits(64))])
+	out = check_output(['sir/sir', dirname + '/graph.csv', str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(SIM_PER_SEED), str(RANDOM_SEED)])
 
 	# Decode the C output
 	a = out.decode().split('\n')
@@ -200,7 +203,7 @@ if __name__ == "__main__":
 
 	# =========================================================
 	# INDIVIDUAL-BASED APPROXIMATION --------------------------
-
+	'''
 	# Dictionary to store results in.
 	res_iba = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
@@ -225,7 +228,7 @@ if __name__ == "__main__":
 	print('============================')
 	print('IBA RESULTS')
 	print_results(res_iba)
-
+	'''
 	# =========================================================
 	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
 
@@ -245,7 +248,7 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
-			out = soft_margin(X_sim, states_current, 0.25)
+			out = soft_margin(X_sim, states_current, 0.01)
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')

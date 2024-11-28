@@ -8,10 +8,12 @@ import networkx as nx
 from scipy.stats import rankdata
 
 def error_distance(graph, predictions, true_source):
+	# Make a copy of the tensor so we can modify it here.
+	pred = predictions.detach().clone()
 	# This is to find all elements that correspond to the max.
 	# If there are multiple nodes having max. value, then
 	# we would like to randomly sample the prediction.
-	max_elem = torch.nonzero((predictions == torch.max(predictions)).flatten(), as_tuple=True)[0]
+	max_elem = torch.nonzero((pred == np.nanmax(pred)).flatten(), as_tuple=True)[0]
 	# Sample from max_elem (this gives back sampled index).
 	#choice = torch.multinomial(max_elem.float(), 1)
 	# Get the prediction.
