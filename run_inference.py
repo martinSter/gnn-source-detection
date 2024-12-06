@@ -184,6 +184,44 @@ if __name__ == "__main__":
 	print_results(res_gnn)
 
 	# =========================================================
+	# GNN-UNTRAINED -------------------------------------------
+
+	# Initialize the model architecture.
+	model_untrained = GCNSkip(num_layers=p["LAYERS"], num_node_features=3, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
+
+	# Turn-off training mode for all layers where it is relevant.
+	model_untrained.eval()
+
+	# Dictionary to store results in.
+	res_gnnu = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+
+	# Open txt file for results
+	with open(dirname + '/inference/results_GNN-UNTRAINED.txt', 'w') as resfile:
+		# Iterate over data in test dataset to compute model predictions.
+		for idx in range(n):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of susceptible nodes.
+			susceptible = (states_current[:,0] == 1.0)
+			# Forward pass to compute model predictions.
+			out = model_untrained(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
+			# Output the (softmax) probability distribution
+			resfile.write(', '.join(map(str, (np.exp(i) for i in out.flatten().tolist()))) + '\n')
+			# Set susceptible nodes to neg. infinity such that they
+			# are not considered as sources.
+			out[:,susceptible] = -float('inf')
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_gnnu, resfile)
+
+	# Divide all values in results dict by size of test dataset (= averaging).
+	res_gnnu = {key: value/n for key, value in res_gnnu.items()}
+
+	# Print results to console.
+	print('============================')
+	print('GNN-UNTRAINED RESULTS')
+	print_results(res_gnnu)
+
+	# =========================================================
 	# RANDOM --------------------------------------------------
 
 	# Dictionary to store results in.
