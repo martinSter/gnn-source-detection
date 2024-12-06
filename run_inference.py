@@ -13,7 +13,7 @@ import networkx as nx
 from sys import argv
 from pathlib import Path
 from subprocess import check_output
-from random import getrandbits
+from random import getrandbits, choice
 
 from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
@@ -27,10 +27,10 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Number of test simulations per source node.
-SIM_PER_SEED = 100
+SIM_PER_SEED = 200
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
-RANDOM_SEED = 8496659531300382940
+RANDOM_SEED = 9531632897715905160
 
 # =========================================================
 
@@ -144,6 +144,16 @@ if __name__ == "__main__":
 	# =========================================================
 	# GNN -----------------------------------------------------
 
+	#X_fa = torch.zeros(int(n_nodes * SIM_PER_SEED), n_nodes, 1)
+
+	#for idx in range(int(n_nodes * SIM_PER_SEED)):
+	#	states_current = X[idx,:,:]
+	#	inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+	#	X_fa[idx,:,:] = torch.transpose(jordan_center(G, inf_rec), 0, 1)
+
+	#X_gnn = torch.cat((X, X_fa), dim=2)
+	#X_gnn[X_gnn == -float('inf')] = 0
+
 	# Dictionary to store results in.
 	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
@@ -172,6 +182,35 @@ if __name__ == "__main__":
 	print('============================')
 	print('GNN RESULTS')
 	print_results(res_gnn)
+
+	# =========================================================
+	# RANDOM --------------------------------------------------
+
+	# Dictionary to store results in.
+	res_random = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+
+	# Open txt file for results
+	with open(dirname + '/inference/results_RANDOM.txt', 'w') as resfile:
+		# Iterate over data in test dataset and apply random baseline.
+		for idx in range(n):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of infection subgraph, such that we can randomly sample from it.
+			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+			# Initialize tensor of zeros.
+			out = torch.zeros(1, n_nodes)
+			# Set probability of a randomly chosen node of the inf. subgraph to 1.
+			out[:,choice(inf_rec)] = 1.0
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_random, resfile)
+
+	# Divide all values in results dict by size of test dataset (= averaging).
+	res_random = {key: value/n for key, value in res_random.items()}
+
+	# Print results to console.
+	print('============================')
+	print('RANDOM RESULTS')
+	print_results(res_random)
 
 	# =========================================================
 	# JORDAN CENTER -------------------------------------------
@@ -248,7 +287,7 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
-			out = soft_margin(X_sim, states_current, 0.01)
+			out = soft_margin(X_sim, states_current, 0.125)
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')
@@ -265,7 +304,7 @@ if __name__ == "__main__":
 
 	# =========================================================
 	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
-
+    
 	# Dictionary to store results in.
 	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
