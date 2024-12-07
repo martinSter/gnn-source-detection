@@ -27,7 +27,7 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Number of test simulations per source node.
-SIM_PER_SEED = 200
+SIM_PER_SEED = 10
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
 RANDOM_SEED = 9531632897715905160
@@ -155,7 +155,7 @@ if __name__ == "__main__":
 	#X_gnn[X_gnn == -float('inf')] = 0
 
 	# Dictionary to store results in.
-	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_GNN.txt', 'w') as resfile:
@@ -185,7 +185,7 @@ if __name__ == "__main__":
 
 	# =========================================================
 	# GNN-UNTRAINED -------------------------------------------
-
+	
 	# Initialize the model architecture.
 	model_untrained = GCNSkip(num_layers=p["LAYERS"], num_node_features=3, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
 
@@ -193,7 +193,7 @@ if __name__ == "__main__":
 	model_untrained.eval()
 
 	# Dictionary to store results in.
-	res_gnnu = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	res_gnnu = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_GNN-UNTRAINED.txt', 'w') as resfile:
@@ -240,7 +240,7 @@ if __name__ == "__main__":
 			# Set probability of a randomly chosen node of the inf. subgraph to 1.
 			out[:,choice(inf_rec)] = 1.0
 			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_random, resfile)
+			update(y[idx], G, out, res_random, resfile, css=False)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_random = {key: value/n for key, value in res_random.items()}
@@ -248,7 +248,7 @@ if __name__ == "__main__":
 	# Print results to console.
 	print('============================')
 	print('RANDOM RESULTS')
-	print_results(res_random)
+	print_results(res_random, css=False)
 
 	# =========================================================
 	# JORDAN CENTER -------------------------------------------
@@ -268,7 +268,7 @@ if __name__ == "__main__":
 			# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
 			out = jordan_center(G, inf_rec)
 			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_jordan, resfile)
+			update(y[idx], G, out, res_jordan, resfile, css=False)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_jordan = {key: value/n for key, value in res_jordan.items()}
@@ -276,13 +276,13 @@ if __name__ == "__main__":
 	# Print results to console.
 	print('============================')
 	print('JORDAN CENTER RESULTS')
-	print_results(res_jordan)
-
+	print_results(res_jordan, css=False)
+	
 	# =========================================================
 	# INDIVIDUAL-BASED APPROXIMATION --------------------------
 	'''
 	# Dictionary to store results in.
-	res_iba = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	res_iba = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_IBA.txt', 'w') as resfile:
@@ -308,13 +308,13 @@ if __name__ == "__main__":
 	'''
 	# =========================================================
 	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
-
+	
 	# Import the training set used for GNN training.
 	# Since this forms the basis for the soft margin estim. too.
 	X_sim = torch.load(dirname + "/X.pt")
 
 	# Dictionary to store results in.
-	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_SME.txt', 'w') as resfile:
@@ -342,9 +342,9 @@ if __name__ == "__main__":
 
 	# =========================================================
 	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
-    
+	
 	# Dictionary to store results in.
-	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_MCS.txt', 'w') as resfile:

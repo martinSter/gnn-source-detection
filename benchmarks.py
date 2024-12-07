@@ -79,8 +79,8 @@ def soft_margin(X, states_onehot, a):
     # We now need to sum them up per seed node. The sums then need to
     # be normalized by the number of examples per seed node.
     out = np.add.reduceat(out, np.arange(0, int(n_sim), n_per_node)) / n_per_node
-    # Return out but unsqueeze such that it is a row vector.
-    return out.unsqueeze(0)
+    # Return log of out but unsqueeze such that it is a row vector.
+    return torch.log(out).unsqueeze(0)
 
 def mcs_mean_field(X, states_onehot):
     # X: tensor with training data

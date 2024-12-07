@@ -65,27 +65,57 @@ def reciprocal_rank(predictions, true_source):
 	# Return the reciprocal rank of true source.
 	return float(1.0 / ranks[int(true_source.item())])
 
+def credible_set_size(predictions, level=0.9):
+	# Make a copy of the tensor so we can apply scipy method on it.
+	pred = predictions.detach().clone()
+	# Take the exponent since we get log-predictions as input.
+	# Good thing is: exp(-inf) = 0, which is exactly what we want.
+	pred = torch.exp(pred)
+	# Sum over the elements in order to normalize to a probability distribution.
+	tot_prop = pred.sum()
+	# Normalize.
+	pred /= tot_prop
+	# Sort along the first dimension in descending order for cum. sum.
+	v = pred.sort(dim=1, descending=True).values
+	# Get a boolean mask that shows from which element on the cum. prob.
+	# is larger than the chosen probability level.
+	mask = torch.cumsum(v, dim=1) >= level
+	# Return the first index that evaluates to True.
+	# Add 1 cause indexing starts at 0.
+	return mask.max(1, True).indices.item() + 1
+
 # Function to update all evaluation measures in a dict.
-def update(label, graph, predictions, results_dict, resfile):
+def update(label, graph, predictions, results_dict, resfile, css=True):
 	# Compute performance measures
 	t1 = int(top_k(predictions, label, 1))
 	t3 = int(top_k(predictions, label, 3))
 	t5 = int(top_k(predictions, label, 5))
 	ed = error_distance(graph, predictions, label)
 	rr = reciprocal_rank(predictions, label)
+	# Optional evaluation of credible set size.
+	if css:
+		cs = credible_set_size(predictions)
 	# Add results to file
-	resfile.write("{}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr))
+	if css:
+		resfile.write("{}, {}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr, cs))
+	else:
+		resfile.write("{}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr))
 	# Add measures to dict
 	results_dict['top-1'] += t1
 	results_dict['top-3'] += t3
 	results_dict['top-5'] += t5
 	results_dict['aed'] += ed
 	results_dict['arr'] += rr
+	if css:
+		results_dict['css'] += cs
 
 # Function to print results to console.
-def print_results(results_dict):
+def print_results(results_dict, css=True):
 	print(f'Top-1 Acc.: {results_dict["top-1"]:.4f}')
 	print(f'Top-3 Acc.: {results_dict["top-3"]:.4f}')
 	print(f'Top-5 Acc.: {results_dict["top-5"]:.4f}')
 	print(f'Avg. error dist.: {results_dict["aed"]:.4f}')
 	print(f'Avg. reciprocal rank: {results_dict["arr"]:.4f}')
+	# Optionally, print credible set size to console.
+	if css:
+		print(f'Avg. credible set size: {results_dict["css"]:.4f}')
