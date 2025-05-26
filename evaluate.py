@@ -94,7 +94,7 @@ def update(label, graph, predictions, results_dict, resfile, css=True):
 	rr = reciprocal_rank(predictions, label)
 	# Optional evaluation of credible set size.
 	if css:
-		cs = credible_set_size(predictions)
+		cs = credible_set_size(predictions, level=0.9)
 	# Add results to file
 	if css:
 		resfile.write("{}, {}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr, cs))

@@ -32,14 +32,15 @@ import torch.nn.functional as F
 p = {
 	"BETA": 8.0,
 	"NU": 1.0,
-	"T": 0.25,
-	"SIM_PER_SEED": 1000,
-	"NEPOCHS": 100,
-	"LEARNING_RATE": 0.001,
+	"T": 0.10,
+	"SIM_PER_SEED": 500,
+	"NEPOCHS": 500,
+	"LEARNING_RATE": 0.005,
 	"BATCH_SIZE": 128,
-	"PATIENCE": 5, # Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
+	# Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
+    "PATIENCE": 5,
 	"LAYERS": 4,
-	"HIDDEN_CHANNELS": 256
+	"HIDDEN_CHANNELS": 75
 }
 
 if __name__ == "__main__":
@@ -166,6 +167,22 @@ if __name__ == "__main__":
 	# Specify optimizer and learning rate
 	optimizer = torch.optim.Adam(model.parameters(), lr=p["LEARNING_RATE"])
 
+	#X_fa = torch.zeros(int(n_nodes * p["SIM_PER_SEED"]), n_nodes, 1)
+
+	#for idx in range(int(n_nodes * p["SIM_PER_SEED"])):
+	#	states_current = X[idx,:,:]
+	#	inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+	#	X_fa[idx,:,:] = torch.transpose(jordan_center(G, inf_rec), 0, 1)
+
+	#X = torch.cat((X, X_fa), dim=2)
+	#X[X == -float('inf')] = 0
+	#print(X.shape)
+	#print(X[0,:,:])
+
+	# Weights for loss function
+	#new = n_nodes - X[:,:,0].sum(dim=1)
+	#weights = np.add.reduceat(new, np.arange(0, int(n_nodes * p["SIM_PER_SEED"]), p["SIM_PER_SEED"])) / p["SIM_PER_SEED"]
+
 	# Training function
 	def train(loader):
 		# Turn-on training mode
@@ -249,3 +266,55 @@ if __name__ == "__main__":
 
 	# Save model weights
 	torch.save(model.state_dict(), dirname + '/model_weights.pth')
+
+	# -----------------------------------------------------------------
+	'''
+	# Dictionary to store results in.
+	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+
+	# Open txt file for results
+	with open(dirname + '/GNN1.txt', 'w') as resfile:
+		# Iterate over data in test dataset to compute model predictions.
+		for idx in range(n_nodes * p["SIM_PER_SEED"]):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of susceptible nodes.
+			susceptible = (states_current[:,0] == 1.0)
+			# Forward pass to compute model predictions.
+			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
+			# Set susceptible nodes to neg. infinity such that they
+			# are not considered as sources.
+			out[:,susceptible] = -float('inf')
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_gnn, resfile)
+
+	# Divide all values in results dict by size of test dataset (= averaging).
+	res_gnn = {key: value/(n_nodes * p["SIM_PER_SEED"]) for key, value in res_gnn.items()}
+
+	# Print results to console.
+	print('============================')
+	print('GNN RESULTS')
+	print_results(res_gnn)
+
+	# Dictionary to store results in.
+	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+
+	# Open txt file for results
+	with open(dirname + '/GNN2.txt', 'w') as resfile:
+		# Iterate over data in test dataset to compute model predictions.
+		for idx in range(n_nodes * p["SIM_PER_SEED"]):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# Forward pass to compute model predictions.
+			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_gnn, resfile)
+
+	# Divide all values in results dict by size of test dataset (= averaging).
+	res_gnn = {key: value/(n_nodes * p["SIM_PER_SEED"]) for key, value in res_gnn.items()}
+
+	# Print results to console.
+	print('============================')
+	print('GNN RESULTS (without making susceptible impossible)')
+	print_results(res_gnn)
+	'''

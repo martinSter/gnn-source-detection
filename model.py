@@ -44,6 +44,9 @@ class GCNSkip(torch.nn.Module):
 		# Save num_layers in self.
 		self.num_layers = num_layers
 
+		# Save num_classes in self.
+		self.num_classes = num_classes
+
 		# Create layers based on num_layers.
 		for l in range(num_layers):
 			# Input size is different for first layer.
@@ -52,7 +55,8 @@ class GCNSkip(torch.nn.Module):
 			self.convs.append(GraphConv(in_channels, hidden_channels))
 
 		# Define linear layer.
-		self.lin = Linear(hidden_channels, num_classes)
+		self.lin = Linear(hidden_channels, 1)
+		# self.lin = Linear(hidden_channels, num_classes)
 
 	def forward(self, x, edge_index, batch):
 
@@ -68,13 +72,23 @@ class GCNSkip(torch.nn.Module):
 				x = F.dropout(x, p=0.05, training=self.training)
 
 		# Readout layer
-		x = global_mean_pool(x, batch)
+		# x = global_mean_pool(x, batch)
 
 		# Dropout
 		x = F.dropout(x, p=0.2, training=self.training)
 
 		# Linear layer
-		x = self.lin(x)
+		# The x that the linear layer receives as input has
+		# dimensions (batch_size * n_nodes, hidden_channels).
+		# This tensor is then multiplied with a linear layer
+		# that computes a weighted sum of the 32 embeddings for
+		# each node separately. What results is a tensor of
+		# dimensions (batch_size * n_nodes, 1). We have to
+		# reshape this so we get a tensor of dimensions
+		# (batch_size, n_nodes). The following log_softmax
+		# function then normalizes row-wise.
+		x = self.lin(x).reshape((batch.unique().shape[0], self.num_classes))
+		# x = self.lin(x)
 
 		# Log-softmax
 		x = F.log_softmax(x, dim=1)

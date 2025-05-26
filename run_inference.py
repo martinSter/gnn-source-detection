@@ -27,10 +27,10 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Number of test simulations per source node.
-SIM_PER_SEED = 10
+SIM_PER_SEED = 200
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
-RANDOM_SEED = 9531632897715905160
+RANDOM_SEED = 4253219522064423224
 
 # =========================================================
 
@@ -185,7 +185,7 @@ if __name__ == "__main__":
 
 	# =========================================================
 	# GNN-UNTRAINED -------------------------------------------
-	
+
 	# Initialize the model architecture.
 	model_untrained = GCNSkip(num_layers=p["LAYERS"], num_node_features=3, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
 
@@ -277,7 +277,7 @@ if __name__ == "__main__":
 	print('============================')
 	print('JORDAN CENTER RESULTS')
 	print_results(res_jordan, css=False)
-	
+
 	# =========================================================
 	# INDIVIDUAL-BASED APPROXIMATION --------------------------
 	'''
@@ -308,7 +308,7 @@ if __name__ == "__main__":
 	'''
 	# =========================================================
 	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
-	
+
 	# Import the training set used for GNN training.
 	# Since this forms the basis for the soft margin estim. too.
 	X_sim = torch.load(dirname + "/X.pt")
@@ -326,6 +326,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
 			out = soft_margin(X_sim, states_current, 0.125)
+			# Output the (softmax) probability distribution
+			resfile.write(', '.join(map(str, (np.exp(i) for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')
@@ -342,7 +344,7 @@ if __name__ == "__main__":
 
 	# =========================================================
 	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
-	
+
 	# Dictionary to store results in.
 	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
 
@@ -356,6 +358,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
 			out = mcs_mean_field(X_sim, states_current)
+			# Output the (softmax) probability distribution
+			resfile.write(', '.join(map(str, (np.exp(i) for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')
