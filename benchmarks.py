@@ -27,6 +27,54 @@ def jordan_center(G, infected):
     # Return out.
     return out
 
+def degree_center(G, infected):
+    # G: NetworkX graph
+    # infected: list of infected nodes
+    # ======================================================
+    # Initialize a torch tensor with neg. infinity values.
+    # This makes sure the degree centrality method gives the same output as GNN.
+    out = torch.ones(1, G.number_of_nodes()) * -float('inf')
+    # Get infected subgraph.
+    subg = G.subgraph(infected)
+    # Get shortest path lengths (spl) among nodes in infected subgraph.
+    degrees = dict(subg.degree())
+    # Insert the degree values in out.
+    out[:,list(degrees.keys())] = torch.FloatTensor(list(degrees.values()))
+    # Return out.
+    return out
+
+def betweenness_center(G, infected):
+    # G: NetworkX graph
+    # infected: list of infected nodes
+    # ======================================================
+    # Initialize a torch tensor with neg. infinity values.
+    # This makes sure the betweenness centrality method gives the same output as GNN.
+    out = torch.ones(1, G.number_of_nodes()) * -float('inf')
+    # Get infected subgraph.
+    subg = G.subgraph(infected)
+    # Get shortest path lengths (spl) among nodes in infected subgraph.
+    btw_centralities = dict(nx.betweenness_centrality(subg))
+    # Insert the degree values in out.
+    out[:,list(btw_centralities.keys())] = torch.FloatTensor(list(btw_centralities.values()))
+    # Return out.
+    return out
+
+def closeness_center(G, infected):
+    # G: NetworkX graph
+    # infected: list of infected nodes
+    # ======================================================
+    # Initialize a torch tensor with neg. infinity values.
+    # This makes sure the closeness centrality method gives the same output as GNN.
+    out = torch.ones(1, G.number_of_nodes()) * -float('inf')
+    # Get infected subgraph.
+    subg = G.subgraph(infected)
+    # Get shortest path lengths (spl) among nodes in infected subgraph.
+    cln_centralities = dict(nx.closeness_centrality(subg))
+    # Insert the degree values in out.
+    out[:,list(cln_centralities.keys())] = torch.FloatTensor(list(cln_centralities.values()))
+    # Return out.
+    return out
+
 def iba(G, infected, beta, nu, T, states_onehot):
     # Initialize a torch tensor with neg. infinity values.
     # This makes sure that IBA method gives the same output as GNN.
