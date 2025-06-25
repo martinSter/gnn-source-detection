@@ -66,17 +66,15 @@ def reciprocal_rank(predictions, true_source):
 	return float(1.0 / ranks[int(true_source.item())])
 
 def credible_set_size(predictions, level=0.9):
-	# Make a copy of the tensor so we can apply scipy method on it.
+	# Make a copy of the tensor.
 	pred = predictions.detach().clone()
-	# Take the exponent since we get log-predictions as input.
-	# Good thing is: exp(-inf) = 0, which is exactly what we want.
-	pred = torch.exp(pred)
-	# Sum over the elements in order to normalize to a probability distribution.
-	tot_prop = pred.sum()
-	# Normalize.
-	pred /= tot_prop
+	# The predictions (input) are on log-basis. Therefore, we apply
+	# the log-sum-exp trick here. For this we first get the max. value of the log-lik.
+	B = np.nanmax(pred)
+	# This then computes the normalized probability distribution.
+	pred_normalized = torch.exp(pred - (B + torch.log(torch.sum(torch.exp(pred - B)))))
 	# Sort along the first dimension in descending order for cum. sum.
-	v = pred.sort(dim=1, descending=True).values
+	v = pred_normalized.sort(dim=1, descending=True).values
 	# Get a boolean mask that shows from which element on the cum. prob.
 	# is larger than the chosen probability level.
 	mask = torch.cumsum(v, dim=1) >= level

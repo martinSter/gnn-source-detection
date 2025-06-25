@@ -144,16 +144,6 @@ if __name__ == "__main__":
 	# =========================================================
 	# GNN -----------------------------------------------------
 
-	#X_fa = torch.zeros(int(n_nodes * SIM_PER_SEED), n_nodes, 1)
-
-	#for idx in range(int(n_nodes * SIM_PER_SEED)):
-	#	states_current = X[idx,:,:]
-	#	inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-	#	X_fa[idx,:,:] = torch.transpose(jordan_center(G, inf_rec), 0, 1)
-
-	#X_gnn = torch.cat((X, X_fa), dim=2)
-	#X_gnn[X_gnn == -float('inf')] = 0
-
 	# Dictionary to store results in.
 	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
 
@@ -167,8 +157,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Forward pass to compute model predictions.
 			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
-			# Output the (softmax) probability distribution
-			resfile.write(', '.join(map(str, (np.exp(i) for i in out.flatten().tolist()))) + '\n')
+			# Output the (log-softmax) probability distribution
+			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')
@@ -205,8 +195,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Forward pass to compute model predictions.
 			out = model_untrained(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
-			# Output the (softmax) probability distribution
-			resfile.write(', '.join(map(str, (np.exp(i) for i in out.flatten().tolist()))) + '\n')
+			# Output the (log-softmax) probability distribution
+			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')
@@ -326,8 +316,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
 			out = soft_margin(X_sim, states_current, 0.125)
-			# Output the (softmax) probability distribution
-			resfile.write(', '.join(map(str, (np.exp(i) for i in out.flatten().tolist()))) + '\n')
+			# Output the log-likelihoods
+			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')
@@ -358,8 +348,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
 			out = mcs_mean_field(X_sim, states_current)
-			# Output the (softmax) probability distribution
-			resfile.write(', '.join(map(str, (np.exp(i) for i in out.flatten().tolist()))) + '\n')
+			# Output the log-likelihoods
+			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			out[:,susceptible] = -float('inf')

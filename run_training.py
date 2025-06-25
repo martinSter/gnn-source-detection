@@ -33,10 +33,10 @@ p = {
 	"BETA": 8,
 	"NU": 1.0,
 	"T": 0.2,
-	"SIM_PER_SEED": 1000,
+	"SIM_PER_SEED": 100,
 	"NEPOCHS": 500,
 	"LEARNING_RATE": 0.001,
-	"BATCH_SIZE": 256,
+	"BATCH_SIZE": 128,
 	# Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
     "PATIENCE": 5,
 	"LAYERS": 3,
