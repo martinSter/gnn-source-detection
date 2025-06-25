@@ -14,7 +14,7 @@ def jordan_center(G, infected):
     # Initialize a torch tensor with neg. infinity values.
     # This makes sure the Jordan center method gives the same output as GNN.
     out = torch.ones(1, G.number_of_nodes()) * -float('inf')
-    # Get infeted subgraph.
+    # Get infected subgraph.
     subg = G.subgraph(infected)
     # Get shortest path lengths (spl) among nodes in infected subgraph.
     spl = dict(nx.all_pairs_shortest_path_length(subg))
@@ -96,7 +96,7 @@ def mcs_mean_field(X, states_onehot):
     # This creates a mask to read out the node state prob. of the
     # observed states.
     mask = states_onehot.reshape((1, n_nodes, 3)).expand(n_nodes, n_nodes, 3)
-    # Now we select according to the mask and respace properly.
+    # Now we select according to the mask and reshape properly.
     out = torch.masked_select(out, (mask == 1)).reshape((n_nodes, n_nodes))
     # Finally, we sum up the log-prob across columns to get
     # the log-likelihoods for all seed nodes.
