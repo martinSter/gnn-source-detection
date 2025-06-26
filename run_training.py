@@ -33,12 +33,12 @@ p = {
 	"BETA": 8,
 	"NU": 1.0,
 	"T": 0.2,
-	"SIM_PER_SEED": 100,
+	"SIM_PER_SEED": 500,
 	"NEPOCHS": 500,
 	"LEARNING_RATE": 0.001,
 	"BATCH_SIZE": 128,
 	# Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
-    "PATIENCE": 5,
+	"PATIENCE": 5,
 	"LAYERS": 3,
 	"HIDDEN_CHANNELS": 32
 }
@@ -119,19 +119,39 @@ if __name__ == "__main__":
 	print(a[len(a)-2])
 
 	# Truth values (sources)
+	# For the sources, we only want every other element starting with the first one ([::2])
 	y = torch.tensor(list(map(int, a[:len(a)-3][::2])), dtype=torch.int64)
 
 	# Node feature tensor
+	# For the states, we only want every other element starting with the second ([1::2])
 	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
 
 	# Count number of simulation runs with only one infected node
 	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
 
-	# Store simulation results in numpy format
-	# For the sources, we only want every other element starting with the first one ([::2])
-	# For the states, we only want every other element starting with the second ([1::2])
+	# Store simulation results in pytorch format	
 	torch.save(y, dirname + "/y.pt")
 	torch.save(X, dirname + "/X.pt")
+
+	# =========================================================
+	# FEATURE AUGMENTATION ------------------------------------
+	# =========================================================
+
+	# Compute betweenness centrality
+	bc = nx.betweenness_centrality(G)
+
+	# Organize new features in nested list
+	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)]]
+
+	# Reshape new features
+	features = list(zip(*features))
+
+	# Replicate the features according to batch size (len(idx)).
+	# The list(zip(*...)) part transposes the data so that each new feature is a column.
+	#augment_feat = torch.tensor(list(zip(*[subl * len(idx) for subl in augment_feat])))
+
+	# Add features as new columns
+	#X = torch.cat((X, augment_feat), dim=1)
 
 	# =========================================================
 	# TRAIN-VALID SPLIT AND MINI-BATCHES ----------------------
@@ -158,7 +178,7 @@ if __name__ == "__main__":
 
 	# Initialize the model architecture
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=3, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
+	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=5, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
 
 	# Print model to console
 	print('============================')
@@ -184,7 +204,7 @@ if __name__ == "__main__":
 	#weights = np.add.reduceat(new, np.arange(0, int(n_nodes * p["SIM_PER_SEED"]), p["SIM_PER_SEED"])) / p["SIM_PER_SEED"]
 
 	# Training function
-	def train(loader):
+	def train(loader, augment_feat=None):
 		# Turn-on training mode
 		model.train()
 		# Clear gradients
@@ -195,6 +215,12 @@ if __name__ == "__main__":
 			batched_edge_index = torch.cat([edge_index + n_nodes * i for i in range(len(idx))], dim=1)
 			# Stack node feature matrices along the first dimension
 			x = X[idx].reshape((len(idx) * n_nodes, 3))
+			# Feature augmentation if they have been provided
+			if augment_feat is not None:
+				# Replicate the features according to batch size (len(idx)).
+				new_feat = torch.tensor(augment_feat * len(idx))
+				# Add features as new columns
+				x = torch.cat((x, new_feat), dim=1)
 			# Batch vector assigning each node to specific training example
 			batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
 			# Perform a single forward pass
@@ -209,7 +235,7 @@ if __name__ == "__main__":
 			optimizer.zero_grad()
 
 	# Test function
-	def test(loader):
+	def test(loader, augment_feat=None):
 		# Turn-off training mode for all layers where it is relevant
 		model.eval()
 		# Initialize number of correct predictions and loss to 0
@@ -223,6 +249,12 @@ if __name__ == "__main__":
 				batched_edge_index = torch.cat([edge_index + n_nodes * i for i in range(len(idx))], dim=1)
 				# Stack node feature matrices along the first dimension
 				x = X[idx].reshape((len(idx) * n_nodes, 3))
+				# Feature augmentation if they have been provided
+				if augment_feat is not None:
+					# Replicate the features according to batch size (len(idx)).
+					new_feat = torch.tensor(augment_feat * len(idx))
+					# Add features as new columns
+					x = torch.cat((x, new_feat), dim=1)
 				# Batch vector assigning each node to specific training example
 				batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
 				# Forward pass to compute model predictions
@@ -248,10 +280,10 @@ if __name__ == "__main__":
 	# Actual training (iteration over epochs)
 	for epoch in range(1, p["NEPOCHS"] + 1):
 		# Train model
-		train(train_loader)
+		train(train_loader, features)
 		# Compute accuracy on train and test
-		train_res = test(train_loader)
-		valid_res = test(valid_loader)
+		train_res = test(train_loader, features)
+		valid_res = test(valid_loader, features)
 		# Append results to lists for plotting
 		list_train_res.append(train_res)
 		list_valid_res.append(valid_res)
@@ -268,53 +300,3 @@ if __name__ == "__main__":
 	torch.save(model.state_dict(), dirname + '/model_weights.pth')
 
 	# -----------------------------------------------------------------
-	'''
-	# Dictionary to store results in.
-	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
-
-	# Open txt file for results
-	with open(dirname + '/GNN1.txt', 'w') as resfile:
-		# Iterate over data in test dataset to compute model predictions.
-		for idx in range(n_nodes * p["SIM_PER_SEED"]):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of susceptible nodes.
-			susceptible = (states_current[:,0] == 1.0)
-			# Forward pass to compute model predictions.
-			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
-			# Set susceptible nodes to neg. infinity such that they
-			# are not considered as sources.
-			out[:,susceptible] = -float('inf')
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_gnn, resfile)
-
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_gnn = {key: value/(n_nodes * p["SIM_PER_SEED"]) for key, value in res_gnn.items()}
-
-	# Print results to console.
-	print('============================')
-	print('GNN RESULTS')
-	print_results(res_gnn)
-
-	# Dictionary to store results in.
-	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
-
-	# Open txt file for results
-	with open(dirname + '/GNN2.txt', 'w') as resfile:
-		# Iterate over data in test dataset to compute model predictions.
-		for idx in range(n_nodes * p["SIM_PER_SEED"]):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# Forward pass to compute model predictions.
-			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_gnn, resfile)
-
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_gnn = {key: value/(n_nodes * p["SIM_PER_SEED"]) for key, value in res_gnn.items()}
-
-	# Print results to console.
-	print('============================')
-	print('GNN RESULTS (without making susceptible impossible)')
-	print_results(res_gnn)
-	'''
