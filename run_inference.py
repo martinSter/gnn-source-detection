@@ -122,11 +122,16 @@ if __name__ == "__main__":
 	# FEATURE AUGMENTATION ------------------------------------
 	# =========================================================
 
-	# Compute betweenness centrality
+	# Compute centrality measures
 	bc = nx.betweenness_centrality(G)
+	cc = nx.closeness_centrality(G)
 
 	# Organize new features in nested list
-	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)]]
+	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
+
+	# Count number of features so that we can "soft-code" the
+	# number of input features when we initialize the model.
+	num_feat = len(features)
 
 	# Reshape new features
 	features = list(zip(*features))
@@ -135,10 +140,14 @@ if __name__ == "__main__":
 	# MODEL SETUP ---------------------------------------------
 	# =========================================================
 
+	# Conditionally set the number of input features
+	# (depending on whether we do feature augmentation or not).
+	num_node_features = (3+num_feat) if p["FEATURE_AUGMENTATION"] else 3
+
 	# Initialize the model architecture.
 	# WARNING: number of features is hardcoded for now.
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=5, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
+	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
 
 	# Load trained model weights from file.
 	model.load_state_dict(torch.load(dirname + '/model_weights.pth', weights_only=True))
@@ -166,8 +175,9 @@ if __name__ == "__main__":
 		for idx in range(n):
 			# Get the one-hot encoded states for the current test data point.
 			states_current = X[idx,:,:]
-			# Add features
-			states_current = torch.cat((states_current, torch.tensor(features)), dim=1)
+			# Augment with additional features if setup is like that.
+			if p["FEATURE_AUGMENTATION"]:
+				states_current = torch.cat((states_current, torch.tensor(features)), dim=1)
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Forward pass to compute model predictions.

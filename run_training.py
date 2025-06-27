@@ -40,7 +40,8 @@ p = {
 	# Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
 	"PATIENCE": 5,
 	"LAYERS": 3,
-	"HIDDEN_CHANNELS": 32
+	"HIDDEN_CHANNELS": 32,
+	"FEATURE_AUGMENTATION": True
 }
 
 if __name__ == "__main__":
@@ -129,7 +130,7 @@ if __name__ == "__main__":
 	# Count number of simulation runs with only one infected node
 	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
 
-	# Store simulation results in pytorch format	
+	# Store simulation results in pytorch format
 	torch.save(y, dirname + "/y.pt")
 	torch.save(X, dirname + "/X.pt")
 
@@ -137,21 +138,19 @@ if __name__ == "__main__":
 	# FEATURE AUGMENTATION ------------------------------------
 	# =========================================================
 
-	# Compute betweenness centrality
+	# Compute centrality measures
 	bc = nx.betweenness_centrality(G)
+	cc = nx.closeness_centrality(G)
 
 	# Organize new features in nested list
-	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)]]
+	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
+
+	# Count number of features so that we can "soft-code" the
+	# number of input features when we initialize the model.
+	num_feat = len(features)
 
 	# Reshape new features
 	features = list(zip(*features))
-
-	# Replicate the features according to batch size (len(idx)).
-	# The list(zip(*...)) part transposes the data so that each new feature is a column.
-	#augment_feat = torch.tensor(list(zip(*[subl * len(idx) for subl in augment_feat])))
-
-	# Add features as new columns
-	#X = torch.cat((X, augment_feat), dim=1)
 
 	# =========================================================
 	# TRAIN-VALID SPLIT AND MINI-BATCHES ----------------------
@@ -160,7 +159,7 @@ if __name__ == "__main__":
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
 	indices = torch.arange(n_nodes * p["SIM_PER_SEED"])
 	# Sample the indices for stratified train-valid split.
-	train_indices, valid_indices = train_test_split(indices, test_size=1/10, stratify=y)
+	train_indices, valid_indices = train_test_split(indices, test_size=2/10, stratify=y)
 
 	print('============================')
 	print(f'Training examples: {len(train_indices)}')
@@ -176,9 +175,13 @@ if __name__ == "__main__":
 	# TRAINING ------------------------------------------------
 	# =========================================================
 
+	# Conditionally set the number of input features
+	# (depending on whether we do feature augmentation or not).
+	num_node_features = (3+num_feat) if p["FEATURE_AUGMENTATION"] else 3
+
 	# Initialize the model architecture
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=5, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
+	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
 
 	# Print model to console
 	print('============================')
@@ -279,11 +282,19 @@ if __name__ == "__main__":
 
 	# Actual training (iteration over epochs)
 	for epoch in range(1, p["NEPOCHS"] + 1):
-		# Train model
-		train(train_loader, features)
-		# Compute accuracy on train and test
-		train_res = test(train_loader, features)
-		valid_res = test(valid_loader, features)
+		# Train depending on whether features are augmented or not.
+		if p["FEATURE_AUGMENTATION"]:
+			# Train model
+			train(train_loader, features)
+			# Compute accuracy on train and test
+			train_res = test(train_loader, features)
+			valid_res = test(valid_loader, features)
+		else:
+			# Train model
+			train(train_loader)
+			# Compute accuracy on train and test
+			train_res = test(train_loader)
+			valid_res = test(valid_loader)
 		# Append results to lists for plotting
 		list_train_res.append(train_res)
 		list_valid_res.append(valid_res)
