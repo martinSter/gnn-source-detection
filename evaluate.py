@@ -6,6 +6,7 @@ import torch
 import numpy as np
 import networkx as nx
 from scipy.stats import rankdata
+from utils import log_sum_exp
 
 def error_distance(graph, predictions, true_source):
 	# Make a copy of the tensor so we can modify it here.
@@ -68,11 +69,8 @@ def reciprocal_rank(predictions, true_source):
 def credible_set_size(predictions, level=0.9):
 	# Make a copy of the tensor.
 	pred = predictions.detach().clone()
-	# The predictions (input) are on log-basis. Therefore, we apply
-	# the log-sum-exp trick here. For this we first get the max. value of the log-lik.
-	B = np.nanmax(pred)
-	# This then computes the normalized probability distribution.
-	pred_normalized = torch.exp(pred - (B + torch.log(torch.sum(torch.exp(pred - B)))))
+	# Apply log-sum-exp trick.
+	pred_normalized = log_sum_exp(pred)
 	# Sort along the first dimension in descending order for cum. sum.
 	v = pred_normalized.sort(dim=1, descending=True).values
 	# Get a boolean mask that shows from which element on the cum. prob.

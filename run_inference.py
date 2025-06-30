@@ -22,7 +22,7 @@ from dataset import EpiDataset
 from model import GCN, GCNSkip
 from evaluate import update, print_results
 from benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, iba, soft_margin, mcs_mean_field
-from utils import one_hot
+from utils import one_hot, log_sum_exp
 
 from torch_geometric.loader import DataLoader
 from torch_geometric.utils.convert import from_networkx
@@ -165,6 +165,9 @@ if __name__ == "__main__":
 	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
 	n = n_nodes * SIM_PER_SEED
 
+	# Tensor of zeros to which we will add probabilities of ensemble.
+	ensemble = torch.zeros(n, n_nodes)
+
 	# =========================================================
 	# GNN -----------------------------------------------------
 
@@ -184,6 +187,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Forward pass to compute model predictions.
 			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
+			# Add output to ensemble predictions.
+			ensemble[idx,:] += log_sum_exp(out.detach().clone())[0]
 			# Output the (log-softmax) probability distribution
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
@@ -453,6 +458,8 @@ if __name__ == "__main__":
 			# Run the soft margin estimator.
 			# We need to unsqueeze the optimal hyperparameter because soft_margin() expects a row vector.
 			out = soft_margin(X_sim, states_current, a_sq_opt.unsqueeze(0))
+			# Add output to ensemble predictions.
+			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
@@ -486,6 +493,8 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
 			out = mcs_mean_field(X_sim, states_current)
+			# Add output to ensemble predictions.
+			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
@@ -501,3 +510,33 @@ if __name__ == "__main__":
 	print('============================')
 	print('MCS MEAN-FIELD RESULTS')
 	print_results(res_mcs)
+
+	# =========================================================
+	# ENSEMBLE ------------------------------------------------
+
+	# Dictionary to store results in.
+	res_ens = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
+
+	# Open txt file for results
+	with open(dirname + '/inference/results_ENS.txt', 'w') as resfile:
+		# Iterate over data in test dataset to compute model predictions.
+		for idx in range(n):
+			# Get the one-hot encoded states for the current test data point.
+			states_current = X[idx,:,:]
+			# We need to get indices of susceptible nodes.
+			susceptible = (states_current[:,0] == 1.0)
+			# Get ensemble predictions for current scenario.
+			out = (ensemble[idx,:] / 3.0).unsqueeze(0)
+			# Set susceptible nodes to neg. infinity such that they
+			# are not considered as sources.
+			out[:,susceptible] = -float('inf')
+			# Update evaluation measures in dict.
+			update(y[idx], G, out, res_ens, resfile)
+
+	# Divide all values in results dict by size of test dataset (= averaging).
+	res_ens = {key: value/n for key, value in res_ens.items()}
+
+	# Print results to console.
+	print('============================')
+	print('ENSEMBLE RESULTS')
+	print_results(res_ens)

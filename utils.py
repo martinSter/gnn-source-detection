@@ -2,6 +2,7 @@
 # Utility functions
 # --------------------------------------------------------------------------
 
+import torch
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -11,6 +12,15 @@ def one_hot(size, index):
     # Set the value at the specified index to 1
     one_hot_list[index] = 1
     return one_hot_list
+
+def log_sum_exp(distr):
+	# The predictions (distr) are on log-basis. Therefore, we apply
+	# the log-sum-exp trick here. For this we first get the max. value of the log-lik.
+	B = np.nanmax(distr)
+	# This then computes the normalized probability distribution.
+	distr_normalized = torch.exp(distr - (B + torch.log(torch.sum(torch.exp(distr - B)))))
+	# Return the normalized distribution.
+	return distr_normalized
 
 class EarlyStopper:
     def __init__(self, patience=1, min_delta=0):
