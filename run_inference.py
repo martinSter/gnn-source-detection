@@ -10,6 +10,8 @@ import time
 import torch
 import numpy as np
 import networkx as nx
+from scipy.stats import rankdata
+from sklearn.model_selection import train_test_split
 from sys import argv
 from pathlib import Path
 from subprocess import check_output
@@ -405,9 +407,37 @@ if __name__ == "__main__":
 	# =========================================================
 	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
 
+	# This is a bit more involved now because we fist tune the
+	# hyperparameter 'a' using 1/10 of the simulated data
+	# as a validation set.
+
 	# Import the training set used for GNN training.
 	# Since this forms the basis for the soft margin estim. too.
 	X_sim = torch.load(dirname + "/X.pt")
+	y_sim = torch.load(dirname + "/y.pt")
+
+	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
+	indices = torch.arange(X_sim.shape[0])
+	# Sample the indices for stratified train-valid split.
+	train_indices, valid_indices = train_test_split(indices, test_size=1/10, stratify=y_sim)
+
+	# Possible hyperparamter values a^2.
+	a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)])
+
+	# Empty tensor for results with same dimensions as a_sq.
+	valid_res = torch.zeros_like(a_sq)
+
+	# Loop over validation observations.
+	for valid_idx in valid_indices:
+		# Run SME for validation observation for all possible a^2 values at once.
+		out = soft_margin(X_sim[train_indices,:,:], X_sim[valid_idx,:,:], a_sq)
+		# Get the ranks for each of the a^2 values separately (axis=1).
+		ranks = rankdata((-1.0) * out, method='average', axis=1)
+		# Add the reciprocal rank of true source to the tensor with the results.
+		valid_res.add_(torch.tensor(1.0 / ranks[:,y_sim[valid_idx].item()]))
+
+	# Get the a^2 that yields best reciprocal rank of true source.
+	a_sq_opt = a_sq[torch.argmax(valid_res)]
 
 	# Dictionary to store results in.
 	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
@@ -421,7 +451,8 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
-			out = soft_margin(X_sim, states_current, 0.125)
+			# We need to unsqueeze the optimal hyperparameter because soft_margin() expects a row vector.
+			out = soft_margin(X_sim, states_current, a_sq_opt.unsqueeze(0))
 			# Output the log-likelihoods
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
@@ -436,6 +467,7 @@ if __name__ == "__main__":
 	# Print results to console.
 	print('============================')
 	print('SOFT MARGIN RESULTS')
+	print(f'Optimal convergence parameter: {torch.sqrt(a_sq_opt).item()}')
 	print_results(res_sme)
 
 	# =========================================================

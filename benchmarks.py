@@ -96,10 +96,10 @@ def iba(G, infected, beta, nu, T, states_onehot):
     # Return out
     return out
 
-def soft_margin(X, states_onehot, a):
+def soft_margin(X, states_onehot, a_sq):
     # X: tensor with training data
     # states_onehot: states of nodes one-hot encoded
-    # a: convergence parameter
+    # a_sq: convergence parameter a squared (= a^2)
     # ======================================================
     # First store number of training examples and number of nodes.
     n_sim, n_nodes, _ = X.shape
@@ -121,14 +121,15 @@ def soft_margin(X, states_onehot, a):
     # network 'out' has shape (7500,).
     out = jinter / junion
     # This implements equation (3) in Antulov-Fantulin et al.
-    # paper. Parameter 'a' is the convergence parameter.
-    out = torch.exp((-(out - 1)**2) / a**2)
+    # paper. The part "/ a_sq[:, None]" makes sure that one can
+    # compute equation (3) for several a^2 values in one go.
+    out = torch.exp((-(out - 1)**2) / a_sq[:, None])
     # Currently, out contains the weighted terms for all source nodes.
     # We now need to sum them up per seed node. The sums then need to
     # be normalized by the number of examples per seed node.
-    out = np.add.reduceat(out, np.arange(0, int(n_sim), n_per_node)) / n_per_node
-    # Return log of out but unsqueeze such that it is a row vector.
-    return torch.log(out).unsqueeze(0)
+    out = np.add.reduceat(out, np.arange(0, int(n_sim), n_per_node), axis=1) / n_per_node
+    # Return log of out.
+    return torch.log(out)
 
 def mcs_mean_field(X, states_onehot):
     # X: tensor with training data
