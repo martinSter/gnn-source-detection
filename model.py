@@ -32,14 +32,15 @@ class GCN(torch.nn.Module):
 		return x
 
 class GCNSkip(torch.nn.Module):
-	def __init__(self, num_preprocess_layers, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
+	def __init__(self, num_preprocess_layers, num_postprocess_layers, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
 		super(GCNSkip, self).__init__()
 
 		# This code is partially inspired by code by Rodrigo Haddad:
 		# https://github.com/rodrigohaddad/multiple-source-detector-gnn/tree/main
 
-		# Save number of preprocessing layers in self.
+		# Save number of preprocessing and postprocessing layers in self.
 		self.num_preprocess_layers = num_preprocess_layers
+		self.num_postprocess_layers = num_postprocess_layers
 
 		# Save num_conv_layers in self.
 		self.num_conv_layers = num_conv_layers
@@ -53,9 +54,10 @@ class GCNSkip(torch.nn.Module):
 		# Embedding dimensionality of preprocessing layers.
 		h = 10
 
-		# Initialize lists for preprocessing and convolution layers.
+		# Initialize lists for preprocessing, convolution, and postprocessing layers.
 		self.preprocess = torch.nn.Sequential()
 		self.convs = torch.nn.ModuleList()
+		self.postprocess = torch.nn.Sequential()
 
 		# Setup preprocessing if number of preproc. layers is larger than 0.
 		if self.num_preprocess_layers > 0:
@@ -74,8 +76,18 @@ class GCNSkip(torch.nn.Module):
 			# Append layer to list.
 			self.convs.append(GraphConv(in_channels, hidden_channels))
 
-		# Define linear layer.
-		self.lin = Linear(hidden_channels, 1)
+		# Setup postprocessing if number of postproc. layers is larger than 0.
+		if self.num_postprocess_layers > 0:
+			# Add layers sequentially.
+			for l in range(self.num_postprocess_layers):
+				# Linear + ReLU combo.
+				self.postprocess.append(Linear(hidden_channels, hidden_channels))
+				self.postprocess.append(torch.nn.ReLU())
+
+		# Add final linear layer (no matter whether we do other postprocessing or not).
+		# Output channels must be 1.
+		self.postprocess.append(Linear(hidden_channels, 1))
+		self.postprocess.append(torch.nn.ReLU())
 
 	def forward(self, x, edge_index, batch):
 
@@ -103,7 +115,8 @@ class GCNSkip(torch.nn.Module):
 		# reshape this so we get a tensor of dimensions
 		# (batch_size, n_nodes). The following log_softmax
 		# function then normalizes row-wise.
-		x = self.lin(x).reshape((batch.unique().shape[0], self.num_classes))
+		x = self.postprocess(x).reshape((batch.unique().shape[0], self.num_classes))
+		#x = self.lin(x).reshape((batch.unique().shape[0], self.num_classes))
 
 		# Log-softmax
 		x = F.log_softmax(x, dim=1)
