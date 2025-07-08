@@ -40,8 +40,9 @@ p = {
 	# Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
 	"PATIENCE": 5,
 	"LAYERS": 3,
-    "PREPROCESSING_LAYERS": 2,
+	"PREPROCESSING_LAYERS": 1,
 	"HIDDEN_CHANNELS": 32,
+	"DROPOUT_RATE": 0.15,
 	"FEATURE_AUGMENTATION": True
 }
 
@@ -182,7 +183,7 @@ if __name__ == "__main__":
 
 	# Initialize the model architecture
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_preprocess_layers=p["PREPROCESSING_LAYERS"], num_conv_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
+	model = GCNSkip(num_preprocess_layers=p["PREPROCESSING_LAYERS"], num_conv_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes, dropout_rate=p["DROPOUT_RATE"])
 
 	# Print model to console
 	print('============================')

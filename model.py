@@ -32,7 +32,7 @@ class GCN(torch.nn.Module):
 		return x
 
 class GCNSkip(torch.nn.Module):
-	def __init__(self, num_preprocess_layers, num_conv_layers, num_node_features, hidden_channels, num_classes):
+	def __init__(self, num_preprocess_layers, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
 		super(GCNSkip, self).__init__()
 
 		# This code is partially inspired by code by Rodrigo Haddad:
@@ -47,8 +47,11 @@ class GCNSkip(torch.nn.Module):
 		# Save num_classes in self.
 		self.num_classes = num_classes
 
+		# Save dropout rate in self.
+		self.dropout_rate = dropout_rate
+
 		# Embedding dimensionality of preprocessing layers.
-		h = 20
+		h = 10
 
 		# Initialize lists for preprocessing and convolution layers.
 		self.preprocess = torch.nn.Sequential()
@@ -73,29 +76,22 @@ class GCNSkip(torch.nn.Module):
 
 		# Define linear layer.
 		self.lin = Linear(hidden_channels, 1)
-		# self.lin = Linear(hidden_channels, num_classes)
 
 	def forward(self, x, edge_index, batch):
 
 		# Preprocessing layers
 		x = self.preprocess(x)
 
-		# Iterate over layers.
+		# Iterate over graph convolution layers.
+		# Note: this is different from preprocessing layers since we also
+		# need to pass edge_index here. Thus, we make this a bit more explicite.
 		for i, conv in enumerate(self.convs):
-			# Set up layer
+			# Graph convolution
 			x = conv(x, edge_index)
-			# If it is not the last conv layer...
-			if i != self.num_conv_layers - 1:
-				# then add activation
-				x = x.relu()
-				# and some dropout.
-				x = F.dropout(x, p=0.05, training=self.training)
-
-		# Readout layer
-		# x = global_mean_pool(x, batch)
-
-		# Dropout
-		x = F.dropout(x, p=0.2, training=self.training)
+			# Activation
+			x = x.relu()
+			# Dropout
+			x = F.dropout(x, p=self.dropout_rate, training=self.training)
 
 		# Linear layer
 		# The x that the linear layer receives as input has
@@ -108,7 +104,6 @@ class GCNSkip(torch.nn.Module):
 		# (batch_size, n_nodes). The following log_softmax
 		# function then normalizes row-wise.
 		x = self.lin(x).reshape((batch.unique().shape[0], self.num_classes))
-		# x = self.lin(x)
 
 		# Log-softmax
 		x = F.log_softmax(x, dim=1)
