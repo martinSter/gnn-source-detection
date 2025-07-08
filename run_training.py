@@ -18,7 +18,7 @@ from random import getrandbits
 
 from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
-from model import GCN, GCNSkip
+from model import GCNSkip
 from evaluate import update, print_results
 from benchmarks import jordan_center
 from utils import one_hot, EarlyStopper, plot_train_valid_curves
@@ -43,7 +43,7 @@ p = {
 	"PREPROCESSING_LAYERS": 1,
 	"POSTPROCESSING_LAYERS": 1,
 	"HIDDEN_CHANNELS": 32,
-	"DROPOUT_RATE": 0.3,
+	"DROPOUT_RATE": 0.2,
 	"FEATURE_AUGMENTATION": True
 }
 

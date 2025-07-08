@@ -3,33 +3,6 @@ import torch.nn.functional as F
 from torch.nn import Linear, Sequential
 from torch_geometric.nn.norm import BatchNorm
 from torch_geometric.nn import GCNConv, GraphConv
-from torch_geometric.nn import global_mean_pool, global_max_pool
-
-class GCN(torch.nn.Module):
-	def __init__(self, num_node_features, hidden_channels, num_classes):
-		super(GCN, self).__init__()
-		torch.manual_seed(12345)
-		self.conv1 = GCNConv(num_node_features, hidden_channels)
-		self.conv2 = GCNConv(hidden_channels, hidden_channels)
-		self.conv3 = GCNConv(hidden_channels, hidden_channels)
-		self.lin = Linear(hidden_channels, num_classes)
-
-	def forward(self, x, edge_index, batch):
-		# 1. Obtain node embeddings
-		x = self.conv1(x, edge_index)
-		x = x.relu()
-		x = self.conv2(x, edge_index)
-		x = x.relu()
-		x = self.conv3(x, edge_index)
-
-		# 2. Readout layer
-		x = global_mean_pool(x, batch)
-
-		# 3. Apply a final classifier
-		x = F.dropout(x, p=0.5, training=self.training)
-		x = self.lin(x)
-		x = F.log_softmax(x, dim=1)
-		return x
 
 class GCNSkip(torch.nn.Module):
 	def __init__(self, num_preprocess_layers, num_postprocess_layers, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
@@ -44,10 +17,8 @@ class GCNSkip(torch.nn.Module):
 
 		# Save num_conv_layers in self.
 		self.num_conv_layers = num_conv_layers
-
 		# Save num_classes in self.
 		self.num_classes = num_classes
-
 		# Save dropout rate in self.
 		self.dropout_rate = dropout_rate
 
@@ -57,6 +28,7 @@ class GCNSkip(torch.nn.Module):
 		# Initialize lists for preprocessing, convolution, and postprocessing layers.
 		self.preprocess = torch.nn.Sequential()
 		self.convs = torch.nn.ModuleList()
+		self.activ = torch.nn.ModuleList() # Learnable (PReLU) activations for graph conv. layers.
 		self.postprocess = torch.nn.Sequential()
 
 		# Setup preprocessing if number of preproc. layers is larger than 0.
@@ -67,27 +39,30 @@ class GCNSkip(torch.nn.Module):
 				in_features = num_node_features if l == 0 else h
 				# Linear + ReLU combo.
 				self.preprocess.append(Linear(in_features, h))
-				self.preprocess.append(torch.nn.ReLU())
+				self.preprocess.append(torch.nn.PReLU())
 
 		# Create layers based on num_conv_layers.
 		for l in range(self.num_conv_layers):
 			# Input size is different for first layer (and this also depends on whether preprocessing is done or not).
 			in_channels = num_node_features if (self.num_preprocess_layers == 0 and l == 0) else h if (self.num_preprocess_layers > 0 and l == 0) else hidden_channels
-			# Append layer to list.
+			# Append layer and activation function to lists.
 			self.convs.append(GraphConv(in_channels, hidden_channels))
+			self.activ.append(torch.nn.PReLU())
 
 		# Setup postprocessing if number of postproc. layers is larger than 0.
+		# Here, we do not change the dimensionality of the embeddings.
+		# That is why in- and out-features are simply 'hidden_channels'.
 		if self.num_postprocess_layers > 0:
 			# Add layers sequentially.
-			for l in range(self.num_postprocess_layers):
+			for _ in range(self.num_postprocess_layers):
 				# Linear + ReLU combo.
 				self.postprocess.append(Linear(hidden_channels, hidden_channels))
-				self.postprocess.append(torch.nn.ReLU())
+				self.postprocess.append(torch.nn.PReLU())
 
-		# Add final linear layer (no matter whether we do other postprocessing or not).
-		# Output channels must be 1.
+		# Add final linear layer (no matter whether we do other postprocessing before or not).
+		# Output channels must be 1. We also add activation.
 		self.postprocess.append(Linear(hidden_channels, 1))
-		self.postprocess.append(torch.nn.ReLU())
+		self.postprocess.append(torch.nn.PReLU())
 
 	def forward(self, x, edge_index, batch):
 
@@ -101,7 +76,7 @@ class GCNSkip(torch.nn.Module):
 			# Graph convolution
 			x = conv(x, edge_index)
 			# Activation
-			x = x.relu()
+			x = self.activ[i](x)
 			# Dropout
 			x = F.dropout(x, p=self.dropout_rate, training=self.training)
 
