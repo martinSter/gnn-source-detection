@@ -40,6 +40,7 @@ p = {
 	# Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
 	"PATIENCE": 5,
 	"LAYERS": 3,
+    "PREPROCESSING_LAYERS": 2,
 	"HIDDEN_CHANNELS": 32,
 	"FEATURE_AUGMENTATION": True
 }
@@ -177,11 +178,11 @@ if __name__ == "__main__":
 
 	# Conditionally set the number of input features
 	# (depending on whether we do feature augmentation or not).
-	num_node_features = (3+num_feat) if p["FEATURE_AUGMENTATION"] else 3
+	num_node_features = (3 + num_feat) if p["FEATURE_AUGMENTATION"] else 3
 
 	# Initialize the model architecture
 	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
+	model = GCNSkip(num_preprocess_layers=p["PREPROCESSING_LAYERS"], num_conv_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes)
 
 	# Print model to console
 	print('============================')
@@ -189,22 +190,6 @@ if __name__ == "__main__":
 
 	# Specify optimizer and learning rate
 	optimizer = torch.optim.Adam(model.parameters(), lr=p["LEARNING_RATE"])
-
-	#X_fa = torch.zeros(int(n_nodes * p["SIM_PER_SEED"]), n_nodes, 1)
-
-	#for idx in range(int(n_nodes * p["SIM_PER_SEED"])):
-	#	states_current = X[idx,:,:]
-	#	inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-	#	X_fa[idx,:,:] = torch.transpose(jordan_center(G, inf_rec), 0, 1)
-
-	#X = torch.cat((X, X_fa), dim=2)
-	#X[X == -float('inf')] = 0
-	#print(X.shape)
-	#print(X[0,:,:])
-
-	# Weights for loss function
-	#new = n_nodes - X[:,:,0].sum(dim=1)
-	#weights = np.add.reduceat(new, np.arange(0, int(n_nodes * p["SIM_PER_SEED"]), p["SIM_PER_SEED"])) / p["SIM_PER_SEED"]
 
 	# Training function
 	def train(loader, augment_feat=None):

@@ -1,6 +1,6 @@
 import torch
 import torch.nn.functional as F
-from torch.nn import Linear
+from torch.nn import Linear, Sequential
 from torch_geometric.nn.norm import BatchNorm
 from torch_geometric.nn import GCNConv, GraphConv
 from torch_geometric.nn import global_mean_pool, global_max_pool
@@ -32,25 +32,42 @@ class GCN(torch.nn.Module):
 		return x
 
 class GCNSkip(torch.nn.Module):
-	def __init__(self, num_layers, num_node_features, hidden_channels, num_classes):
+	def __init__(self, num_preprocess_layers, num_conv_layers, num_node_features, hidden_channels, num_classes):
 		super(GCNSkip, self).__init__()
 
 		# This code is partially inspired by code by Rodrigo Haddad:
 		# https://github.com/rodrigohaddad/multiple-source-detector-gnn/tree/main
 
-		# Initialize lists for layers and activations.
-		self.convs = torch.nn.ModuleList()
+		# Save number of preprocessing layers in self.
+		self.num_preprocess_layers = num_preprocess_layers
 
-		# Save num_layers in self.
-		self.num_layers = num_layers
+		# Save num_conv_layers in self.
+		self.num_conv_layers = num_conv_layers
 
 		# Save num_classes in self.
 		self.num_classes = num_classes
 
-		# Create layers based on num_layers.
-		for l in range(num_layers):
-			# Input size is different for first layer.
-			in_channels = num_node_features if l == 0 else hidden_channels
+		# Embedding dimensionality of preprocessing layers.
+		h = 20
+
+		# Initialize lists for preprocessing and convolution layers.
+		self.preprocess = torch.nn.Sequential()
+		self.convs = torch.nn.ModuleList()
+
+		# Setup preprocessing if number of preproc. layers is larger than 0.
+		if self.num_preprocess_layers > 0:
+			# Add layers sequentially.
+			for l in range(self.num_preprocess_layers):
+				# Input size is different for first layer.
+				in_features = num_node_features if l == 0 else h
+				# Linear + ReLU combo.
+				self.preprocess.append(Linear(in_features, h))
+				self.preprocess.append(torch.nn.ReLU())
+
+		# Create layers based on num_conv_layers.
+		for l in range(self.num_conv_layers):
+			# Input size is different for first layer (and this also depends on whether preprocessing is done or not).
+			in_channels = num_node_features if (self.num_preprocess_layers == 0 and l == 0) else h if (self.num_preprocess_layers > 0 and l == 0) else hidden_channels
 			# Append layer to list.
 			self.convs.append(GraphConv(in_channels, hidden_channels))
 
@@ -60,12 +77,15 @@ class GCNSkip(torch.nn.Module):
 
 	def forward(self, x, edge_index, batch):
 
+		# Preprocessing layers
+		x = self.preprocess(x)
+
 		# Iterate over layers.
 		for i, conv in enumerate(self.convs):
 			# Set up layer
 			x = conv(x, edge_index)
 			# If it is not the last conv layer...
-			if i != self.num_layers - 1:
+			if i != self.num_conv_layers - 1:
 				# then add activation
 				x = x.relu()
 				# and some dropout.
