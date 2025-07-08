@@ -28,6 +28,7 @@ class GCNSkip(torch.nn.Module):
 		# Initialize lists for preprocessing, convolution, and postprocessing layers.
 		self.preprocess = torch.nn.Sequential()
 		self.convs = torch.nn.ModuleList()
+        self.banor = torch.nn.ModuleList() # Batch normalization for graph conv. layers.
 		self.activ = torch.nn.ModuleList() # Learnable (PReLU) activations for graph conv. layers.
 		self.postprocess = torch.nn.Sequential()
 
@@ -39,6 +40,7 @@ class GCNSkip(torch.nn.Module):
 				in_features = num_node_features if l == 0 else h
 				# Linear + ReLU combo.
 				self.preprocess.append(Linear(in_features, h))
+				self.preprocess.append(torch.nn.BatchNorm1d(h))
 				self.preprocess.append(torch.nn.PReLU())
 
 		# Create layers based on num_conv_layers.
@@ -47,6 +49,7 @@ class GCNSkip(torch.nn.Module):
 			in_channels = num_node_features if (self.num_preprocess_layers == 0 and l == 0) else h if (self.num_preprocess_layers > 0 and l == 0) else hidden_channels
 			# Append layer and activation function to lists.
 			self.convs.append(GraphConv(in_channels, hidden_channels))
+			self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
 			self.activ.append(torch.nn.PReLU())
 
 		# Setup postprocessing if number of postproc. layers is larger than 0.
@@ -57,11 +60,13 @@ class GCNSkip(torch.nn.Module):
 			for _ in range(self.num_postprocess_layers):
 				# Linear + ReLU combo.
 				self.postprocess.append(Linear(hidden_channels, hidden_channels))
+				self.postprocess.append(torch.nn.BatchNorm1d(hidden_channels))
 				self.postprocess.append(torch.nn.PReLU())
 
 		# Add final linear layer (no matter whether we do other postprocessing before or not).
 		# Output channels must be 1. We also add activation.
 		self.postprocess.append(Linear(hidden_channels, 1))
+		self.postprocess.append(torch.nn.BatchNorm1d(1))
 		self.postprocess.append(torch.nn.PReLU())
 
 	def forward(self, x, edge_index, batch):
@@ -75,6 +80,8 @@ class GCNSkip(torch.nn.Module):
 		for i, conv in enumerate(self.convs):
 			# Graph convolution
 			x = conv(x, edge_index)
+			# Batch normalization
+			x = self.banor[i](x)
 			# Activation
 			x = self.activ[i](x)
 			# Dropout
