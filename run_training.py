@@ -41,9 +41,11 @@ p = {
 	"PATIENCE": 5,
 	"LAYERS": 3,
 	"PREPROCESSING_LAYERS": 1,
+	"EMBED_DIM_PREPROCESS": 10,
 	"POSTPROCESSING_LAYERS": 1,
 	"HIDDEN_CHANNELS": 32,
 	"DROPOUT_RATE": 0.2,
+	"BATCH_NORMALIZATION": True,
 	"FEATURE_AUGMENTATION": True
 }
 
@@ -183,8 +185,7 @@ if __name__ == "__main__":
 	num_node_features = (3 + num_feat) if p["FEATURE_AUGMENTATION"] else 3
 
 	# Initialize the model architecture
-	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_preprocess_layers=p["PREPROCESSING_LAYERS"], num_postprocess_layers=p["POSTPROCESSING_LAYERS"], num_conv_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes, dropout_rate=p["DROPOUT_RATE"])
+	model = GCNSkip(num_preprocess_layers=p["PREPROCESSING_LAYERS"], embed_dim_preprocess=p["EMBED_DIM_PREPROCESS"], num_postprocess_layers=p["POSTPROCESSING_LAYERS"], num_conv_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes, dropout_rate=p["DROPOUT_RATE"], batch_norm=p["BATCH_NORMALIZATION"])
 
 	# Print model to console
 	print('============================')
