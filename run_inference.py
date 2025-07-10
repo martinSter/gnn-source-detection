@@ -19,7 +19,7 @@ from random import getrandbits, choice
 
 from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
-from model import GCNSkip
+from model import GNN
 from evaluate import update, print_results
 from benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, iba, soft_margin, mcs_mean_field
 from utils import one_hot, log_sum_exp
@@ -148,8 +148,19 @@ if __name__ == "__main__":
 
 	# Initialize the model architecture.
 	# WARNING: number of features is hardcoded for now.
-	#model = GCN(num_node_features=3, hidden_channels=64, num_classes=n_nodes)
-	model = GCNSkip(num_preprocess_layers=p["PREPROCESSING_LAYERS"], embed_dim_preprocess=p["EMBED_DIM_PREPROCESS"], num_postprocess_layers=p["POSTPROCESSING_LAYERS"], num_conv_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes, dropout_rate=p["DROPOUT_RATE"], batch_norm=p["BATCH_NORMALIZATION"])
+	model = GNN(
+		num_preprocess_layers=p["PREPROCESSING_LAYERS"],
+		embed_dim_preprocess=p["EMBED_DIM_PREPROCESS"],
+		num_postprocess_layers=p["POSTPROCESSING_LAYERS"],
+		num_conv_layers=p["LAYERS"],
+		aggr=p["AGGREGATION"],
+		num_node_features=num_node_features,
+		hidden_channels=p["HIDDEN_CHANNELS"],
+		num_classes=n_nodes,
+		dropout_rate=p["DROPOUT_RATE"],
+		batch_norm=p["BATCH_NORMALIZATION"],
+		skip=p["SKIP"]
+	)
 
 	# Load trained model weights from file.
 	model.load_state_dict(torch.load(dirname + '/model_weights.pth', weights_only=True))

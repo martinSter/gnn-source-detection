@@ -1,12 +1,11 @@
 import torch
 import torch.nn.functional as F
 from torch.nn import Linear, Sequential
-from torch_geometric.nn.norm import BatchNorm
-from torch_geometric.nn import GCNConv, GraphConv
+from torch_geometric.nn import GCNConv, GraphConv, SAGEConv, GATConv, GINConv
 
-class GCNSkip(torch.nn.Module):
-	def __init__(self, num_preprocess_layers, embed_dim_preprocess, num_postprocess_layers, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate, batch_norm):
-		super(GCNSkip, self).__init__()
+class GNN(torch.nn.Module):
+	def __init__(self, num_preprocess_layers, embed_dim_preprocess, num_postprocess_layers, num_conv_layers, aggr, num_node_features, hidden_channels, num_classes, dropout_rate, batch_norm, skip):
+		super(GNN, self).__init__()
 
 		# This code is partially inspired by code by Rodrigo Haddad:
 		# https://github.com/rodrigohaddad/multiple-source-detector-gnn/tree/main
@@ -25,13 +24,16 @@ class GCNSkip(torch.nn.Module):
 		self.dropout_rate = dropout_rate
 		# Save boolean wrt batch normalization in self.
 		self.batch_norm = batch_norm
+		# Save boolean wrt skip connections in self.
+		self.skip = skip
 
-		# Initialize lists for preprocessing, convolution, and postprocessing layers.
+		# Initialize lists for preprocessing, convolution, postprocessing, and final layers.
 		self.preprocess = torch.nn.Sequential()
 		self.convs = torch.nn.ModuleList()
 		self.banor = torch.nn.ModuleList() # Batch normalization for graph conv. layers.
 		self.activ = torch.nn.ModuleList() # Learnable (PReLU) activations for graph conv. layers.
 		self.postprocess = torch.nn.Sequential()
+		self.final = torch.nn.Sequential() # Final linear layer (which, optionally, skip connection points to).
 
 		# -----------------------------------------------------------------------
 		# PREPROCESSING LAYERS
@@ -42,10 +44,12 @@ class GCNSkip(torch.nn.Module):
 			for l in range(self.num_preprocess_layers):
 				# Input size is different for first layer.
 				in_features = num_node_features if l == 0 else self.embed_dim_preprocess
-				# Linear + optional BN + PReLU combo.
+				# Linear layer
 				self.preprocess.append(Linear(in_features, self.embed_dim_preprocess))
+				# Optional batch normalization
 				if self.batch_norm:
 					self.preprocess.append(torch.nn.BatchNorm1d(self.embed_dim_preprocess))
+				# PReLU activation
 				self.preprocess.append(torch.nn.PReLU())
 
 		# -----------------------------------------------------------------------
@@ -55,10 +59,12 @@ class GCNSkip(torch.nn.Module):
 		for l in range(self.num_conv_layers):
 			# Input size is different for first layer (and this also depends on whether preprocessing is done or not).
 			in_channels = num_node_features if (self.num_preprocess_layers == 0 and l == 0) else self.embed_dim_preprocess if (self.num_preprocess_layers > 0 and l == 0) else hidden_channels
-			# Append layer, optional BN, and activation function to lists.
-			self.convs.append(GraphConv(in_channels, hidden_channels))
+			# Graph convolution layer
+			self.convs.append(GraphConv(in_channels, hidden_channels, aggr=aggr))
+			# Optional batch normalization
 			if self.batch_norm:
 				self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
+			# PReLU activation
 			self.activ.append(torch.nn.PReLU())
 
 		# -----------------------------------------------------------------------
@@ -70,37 +76,45 @@ class GCNSkip(torch.nn.Module):
 		if self.num_postprocess_layers > 0:
 			# Add layers sequentially.
 			for _ in range(self.num_postprocess_layers):
-				# Linear + optional BN + PReLU combo.
+				# Linear layer
 				self.postprocess.append(Linear(hidden_channels, hidden_channels))
+				# Optional batch normalization
 				if self.batch_norm:
 					self.postprocess.append(torch.nn.BatchNorm1d(hidden_channels))
+				# PReLU activation
 				self.postprocess.append(torch.nn.PReLU())
 
-		# Add final linear layer (no matter whether we do other postprocessing before or not).
-		# Output channels must be 1. We also add activation as well as optional BN.
-		self.postprocess.append(Linear(hidden_channels, 1))
+		# -----------------------------------------------------------------------
+		# FINAL LAYER
+
+		# Determine number of input channels (depending on skip).
+		in_channels = (hidden_channels + num_node_features) if self.skip else hidden_channels
+		# Add final linear layer. Output channels must be 1.
+		self.final.append(Linear(in_channels, 1))
+		# Optional batch normalization
 		if self.batch_norm:
-			self.postprocess.append(torch.nn.BatchNorm1d(1))
-		self.postprocess.append(torch.nn.PReLU())
+			self.final.append(torch.nn.BatchNorm1d(1))
+		# PReLU activation
+		self.final.append(torch.nn.PReLU())
 
 	def forward(self, x, edge_index, batch):
 
 		# Preprocessing layers
-		x = self.preprocess(x)
+		x1 = self.preprocess(x)
 
 		# Iterate over graph convolution layers.
 		# Note: this is different from preprocessing layers since we also
 		# need to pass edge_index here. Thus, we make this a bit more explicite.
 		for i, conv in enumerate(self.convs):
 			# Graph convolution
-			x = conv(x, edge_index)
+			x1 = conv(x1, edge_index)
 			# Batch normalization (if it is "on").
 			if self.batch_norm:
-				x = self.banor[i](x)
+				x1 = self.banor[i](x1)
 			# Activation
-			x = self.activ[i](x)
+			x1 = self.activ[i](x1)
 			# Dropout
-			x = F.dropout(x, p=self.dropout_rate, training=self.training)
+			x1 = F.dropout(x1, p=self.dropout_rate, training=self.training)
 
 		# Linear layer
 		# The x that the linear layer receives as input has
@@ -112,10 +126,17 @@ class GCNSkip(torch.nn.Module):
 		# reshape this so we get a tensor of dimensions
 		# (batch_size, n_nodes). The following log_softmax
 		# function then normalizes row-wise.
-		x = self.postprocess(x).reshape((batch.unique().shape[0], self.num_classes))
+		x1 = self.postprocess(x1)
 		#x = self.lin(x).reshape((batch.unique().shape[0], self.num_classes))
 
-		# Log-softmax
-		x = F.log_softmax(x, dim=1)
+		# Final layer with skip connection.
+		if self.skip:
+			x1 = self.final(torch.cat([x, x1], dim=-1)).reshape((batch.unique().shape[0], self.num_classes))
+		# Final layer without skip connection.
+		else:
+			x1 = self.final(x1).reshape((batch.unique().shape[0], self.num_classes))
 
-		return x
+		# Log-softmax
+		x1 = F.log_softmax(x1, dim=1)
+
+		return x1

@@ -18,7 +18,7 @@ from random import getrandbits
 
 from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
-from model import GCNSkip
+from model import GNN
 from evaluate import update, print_results
 from benchmarks import jordan_center
 from utils import one_hot, EarlyStopper, plot_train_valid_curves
@@ -33,18 +33,20 @@ p = {
 	"BETA": 8,
 	"NU": 1.0,
 	"T": 0.2,
-	"SIM_PER_SEED": 500,
+	"SIM_PER_SEED": 100,
 	"NEPOCHS": 500,
 	"LEARNING_RATE": 0.001,
 	"BATCH_SIZE": 128,
 	# Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
 	"PATIENCE": 5,
+	"AGGREGATION": "add", # options: "add", "mean", "max"
 	"LAYERS": 3,
-	"PREPROCESSING_LAYERS": 1,
+	"PREPROCESSING_LAYERS": 2,
 	"EMBED_DIM_PREPROCESS": 10,
 	"POSTPROCESSING_LAYERS": 1,
 	"HIDDEN_CHANNELS": 32,
 	"DROPOUT_RATE": 0.2,
+	"SKIP": False,
 	"BATCH_NORMALIZATION": True,
 	"FEATURE_AUGMENTATION": True
 }
@@ -185,7 +187,19 @@ if __name__ == "__main__":
 	num_node_features = (3 + num_feat) if p["FEATURE_AUGMENTATION"] else 3
 
 	# Initialize the model architecture
-	model = GCNSkip(num_preprocess_layers=p["PREPROCESSING_LAYERS"], embed_dim_preprocess=p["EMBED_DIM_PREPROCESS"], num_postprocess_layers=p["POSTPROCESSING_LAYERS"], num_conv_layers=p["LAYERS"], num_node_features=num_node_features, hidden_channels=p["HIDDEN_CHANNELS"], num_classes=n_nodes, dropout_rate=p["DROPOUT_RATE"], batch_norm=p["BATCH_NORMALIZATION"])
+	model = GNN(
+		num_preprocess_layers=p["PREPROCESSING_LAYERS"],
+		embed_dim_preprocess=p["EMBED_DIM_PREPROCESS"],
+		num_postprocess_layers=p["POSTPROCESSING_LAYERS"],
+		num_conv_layers=p["LAYERS"],
+		aggr=p["AGGREGATION"],
+		num_node_features=num_node_features,
+		hidden_channels=p["HIDDEN_CHANNELS"],
+		num_classes=n_nodes,
+		dropout_rate=p["DROPOUT_RATE"],
+		batch_norm=p["BATCH_NORMALIZATION"],
+		skip=p["SKIP"]
+	)
 
 	# Print model to console
 	print('============================')
