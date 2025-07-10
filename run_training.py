@@ -7,6 +7,8 @@ import os
 import sys
 import yaml
 import time
+import argparse
+import json
 import torch
 import numpy as np
 import networkx as nx
@@ -53,14 +55,31 @@ p = {
 
 if __name__ == "__main__":
 
-	# Check that number of arguments is correct
-	if len(argv) != 2:
-		print('usage: python3 run_training.py [config file]')
-		exit()
+	# Setup argument parser
+	parser = argparse.ArgumentParser()
+
+	# First argument: network config file
+	parser.add_argument(
+		'--nwk',
+		type=str,
+		required=True,
+		help='config file'
+	)
+
+	# Second argument: JSON dict with parameters
+	parser.add_argument(
+		'--params',
+		type=json.loads,
+		required=True,
+		help='input parameters'
+	)
+
+	# Parse the arguments
+	args = parser.parse_args()
 
 	# Load graph config info from YAML file
-	with open(sys.argv[1], "r") as fp:
-		args = yaml.safe_load(fp)
+	with open(args.nwk, "r") as fp:
+		nwk_args = yaml.safe_load(fp)
 
 	# Create a subdirectory for results and network file based on Linux timestamp
 	dirname = 'data/results_' + str(int(time.time()))
@@ -71,7 +90,7 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Create network or load empirical network
-	G = create_nwk(args)
+	G = create_nwk(nwk_args)
 
 	# Compute graph statistics
 	n_nodes = G.number_of_nodes()
@@ -80,13 +99,13 @@ if __name__ == "__main__":
 	g_diame = nx.diameter(G.subgraph(max(nx.connected_components(G), key=len)).copy())
 
 	# Add to dict with parameters
-	p["GRAPH"] = args["graph"]
-	p["GRAPH_SIZE"] = n_nodes
+	args.params["GRAPH"] = nwk_args["graph"]
+	args.params["GRAPH_SIZE"] = n_nodes
 
 	# Export YAML file with import configuration parameters
 	# so that it can be imported during the inference phase.
 	with open(dirname + '/config.yaml', 'w') as outfile:
-		yaml.dump(p, outfile)
+		yaml.dump(args.params, outfile)
 
 	# Print stats to console
 	print('============================')
@@ -113,7 +132,7 @@ if __name__ == "__main__":
 	# just provide a modified beta (beta = intended beta / nu) and T 
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
 	# the C code the value beta = 2/0.5 = 4.
-	out = check_output(['sir/sir', dirname + "/graph.csv", str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(p["SIM_PER_SEED"]), str(getrandbits(64))])
+	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["T"] / args.params["NU"]), str(args.params["SIM_PER_SEED"]), str(getrandbits(64))])
 
 	# Decode the C output
 	a = out.decode().split('\n')
@@ -164,7 +183,7 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
-	indices = torch.arange(n_nodes * p["SIM_PER_SEED"])
+	indices = torch.arange(n_nodes * args.params["SIM_PER_SEED"])
 	# Sample the indices for stratified train-valid split.
 	train_indices, valid_indices = train_test_split(indices, test_size=2/10, stratify=y)
 
@@ -175,8 +194,8 @@ if __name__ == "__main__":
 	# Create the mini-batches
 	# Why do we create mini-batches for validation set too?
 	# Because we can then use the test() function for both the training and the validation set.
-	train_loader = DataLoader(train_indices, batch_size=p["BATCH_SIZE"], shuffle=True)
-	valid_loader = DataLoader(valid_indices, batch_size=p["BATCH_SIZE"], shuffle=False)
+	train_loader = DataLoader(train_indices, batch_size=args.params["BATCH_SIZE"], shuffle=True)
+	valid_loader = DataLoader(valid_indices, batch_size=args.params["BATCH_SIZE"], shuffle=False)
 
 	# =========================================================
 	# TRAINING ------------------------------------------------
@@ -184,21 +203,21 @@ if __name__ == "__main__":
 
 	# Conditionally set the number of input features
 	# (depending on whether we do feature augmentation or not).
-	num_node_features = (3 + num_feat) if p["FEATURE_AUGMENTATION"] else 3
+	num_node_features = (3 + num_feat) if args.params["FEATURE_AUGMENTATION"] else 3
 
 	# Initialize the model architecture
 	model = GNN(
-		num_preprocess_layers=p["PREPROCESSING_LAYERS"],
-		embed_dim_preprocess=p["EMBED_DIM_PREPROCESS"],
-		num_postprocess_layers=p["POSTPROCESSING_LAYERS"],
-		num_conv_layers=p["LAYERS"],
-		aggr=p["AGGREGATION"],
+		num_preprocess_layers=args.params["PREPROCESSING_LAYERS"],
+		embed_dim_preprocess=args.params["EMBED_DIM_PREPROCESS"],
+		num_postprocess_layers=args.params["POSTPROCESSING_LAYERS"],
+		num_conv_layers=args.params["LAYERS"],
+		aggr=args.params["AGGREGATION"],
 		num_node_features=num_node_features,
-		hidden_channels=p["HIDDEN_CHANNELS"],
+		hidden_channels=args.params["HIDDEN_CHANNELS"],
 		num_classes=n_nodes,
-		dropout_rate=p["DROPOUT_RATE"],
-		batch_norm=p["BATCH_NORMALIZATION"],
-		skip=p["SKIP"]
+		dropout_rate=args.params["DROPOUT_RATE"],
+		batch_norm=args.params["BATCH_NORMALIZATION"],
+		skip=args.params["SKIP"]
 	)
 
 	# Print model to console
@@ -206,7 +225,7 @@ if __name__ == "__main__":
 	print(model)
 
 	# Specify optimizer and learning rate
-	optimizer = torch.optim.Adam(model.parameters(), lr=p["LEARNING_RATE"])
+	optimizer = torch.optim.Adam(model.parameters(), lr=args.params["LEARNING_RATE"])
 
 	# Training function
 	def train(loader, augment_feat=None):
@@ -274,7 +293,7 @@ if __name__ == "__main__":
 		return correct / len(loader.dataset), loss / len(loader.dataset)
 
 	# Initialize early stopping
-	early_stopper = EarlyStopper(patience=p["PATIENCE"], min_delta=0)
+	early_stopper = EarlyStopper(patience=args.params["PATIENCE"], min_delta=0)
 
 	# Emtpy lists for results
 	list_train_res = []
@@ -283,9 +302,9 @@ if __name__ == "__main__":
 	print('============================')
 
 	# Actual training (iteration over epochs)
-	for epoch in range(1, p["NEPOCHS"] + 1):
+	for epoch in range(1, args.params["NEPOCHS"] + 1):
 		# Train depending on whether features are augmented or not.
-		if p["FEATURE_AUGMENTATION"]:
+		if args.params["FEATURE_AUGMENTATION"]:
 			# Train model
 			train(train_loader, features)
 			# Compute accuracy on train and test
