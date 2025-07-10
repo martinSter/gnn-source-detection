@@ -33,7 +33,7 @@ p = {
 	"BETA": 8,
 	"NU": 1.0,
 	"T": 0.2,
-	"SIM_PER_SEED": 100,
+	"SIM_PER_SEED": 200,
 	"NEPOCHS": 500,
 	"LEARNING_RATE": 0.001,
 	"BATCH_SIZE": 128,

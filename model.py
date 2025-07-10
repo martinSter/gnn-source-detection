@@ -51,6 +51,8 @@ class GNN(torch.nn.Module):
 					self.preprocess.append(torch.nn.BatchNorm1d(self.embed_dim_preprocess))
 				# PReLU activation
 				self.preprocess.append(torch.nn.PReLU())
+				# Dropout
+				self.preprocess.append(torch.nn.Dropout(p=self.dropout_rate))
 
 		# -----------------------------------------------------------------------
 		# CONVOLUTION LAYERS
@@ -83,6 +85,8 @@ class GNN(torch.nn.Module):
 					self.postprocess.append(torch.nn.BatchNorm1d(hidden_channels))
 				# PReLU activation
 				self.postprocess.append(torch.nn.PReLU())
+				# Dropout
+				self.postprocess.append(torch.nn.Dropout(p=self.dropout_rate))
 
 		# -----------------------------------------------------------------------
 		# FINAL LAYER
