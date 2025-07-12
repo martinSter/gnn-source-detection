@@ -1,5 +1,6 @@
 documentation.txt
 data/*
 nwk/*
+run_logs/*
 gnn-source/
 __pycache__/
