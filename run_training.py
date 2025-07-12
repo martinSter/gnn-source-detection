@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 from sys import argv
 from pathlib import Path
 from subprocess import check_output
-from random import getrandbits
+from random import getrandbits, randint
 
 from nwk import import_nwk, create_nwk
 from dataset import EpiDataset
@@ -29,29 +29,6 @@ from sklearn.model_selection import train_test_split
 from torch_geometric.loader import DataLoader
 from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
-
-# Important parameters
-p = {
-	"BETA": 8,
-	"NU": 1.0,
-	"T": 0.2,
-	"SIM_PER_SEED": 200,
-	"NEPOCHS": 500,
-	"LEARNING_RATE": 0.001,
-	"BATCH_SIZE": 128,
-	# Since I have not implemented callbacks, it's slightly risky to use too large of a patience.
-	"PATIENCE": 5,
-	"AGGREGATION": "add", # options: "add", "mean", "max"
-	"LAYERS": 3,
-	"PREPROCESSING_LAYERS": 2,
-	"EMBED_DIM_PREPROCESS": 10,
-	"POSTPROCESSING_LAYERS": 1,
-	"HIDDEN_CHANNELS": 32,
-	"DROPOUT_RATE": 0.2,
-	"SKIP": False,
-	"BATCH_NORMALIZATION": True,
-	"FEATURE_AUGMENTATION": True
-}
 
 if __name__ == "__main__":
 
@@ -66,7 +43,7 @@ if __name__ == "__main__":
 		help='config file'
 	)
 
-	# Second argument: JSON dict with parameters
+	# Second argument: JSON dict with parameters (both GNN architecture and epidemic)
 	parser.add_argument(
 		'--params',
 		type=json.loads,
@@ -82,7 +59,7 @@ if __name__ == "__main__":
 		nwk_args = yaml.safe_load(fp)
 
 	# Create a subdirectory for results and network file based on Linux timestamp
-	dirname = 'data/results_' + str(int(time.time()))
+	dirname = 'data/results_' + str(int(time.time())) + str(randint(1000, 9999))
 	os.makedirs(dirname)
 
 	# =========================================================
@@ -324,6 +301,9 @@ if __name__ == "__main__":
 		# Checky if we stop training early
 		if early_stopper.early_stop(valid_res[1]):
 			break
+
+	# Print last validation loss to console
+	print(f'VAL_LOSS: {valid_res[1]}')
 
 	# Plot training curves
 	plot_train_valid_curves(list_train_res, list_valid_res, dirname)
