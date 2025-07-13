@@ -8,7 +8,7 @@ PYTHON_SCRIPT = "run_training.py"
 NWK = "nwk/iceland.yaml"
 
 # How many runs?
-NTRIALS = 3
+NTRIALS = 100
 
 # Objective function to optimize.
 # The function will return the final validation set loss.
@@ -19,7 +19,7 @@ def objective(trial):
         "AGGREGATION": "sum",
         "BATCH_NORMALIZATION": True,
         "BATCH_SIZE": trial.suggest_categorical("BATCH_SIZE", [16, 32, 64, 128]),
-        "BETA": 8.0,
+        "BETA": 8.5,
         "DROPOUT_RATE": trial.suggest_categorical("DROPOUT_RATE", [0.0, 0.2, 0.4]),
         "EMBED_DIM_PREPROCESS": trial.suggest_categorical("EMBED_DIM_PREPROCESS", [16, 32, 64]),
         "FEATURE_AUGMENTATION": False,
@@ -50,16 +50,27 @@ def objective(trial):
 
     # Return the standard output.
     print(result.stdout)
-
-    # A numeric value must be returned for Optuna's optimization.
-    # We use the validation set loss.
+    
+    # Empty list
+    losses = []
+    
     try:
+        # Empty list
+        losses = []
         for line in result.stdout.splitlines():
-            if "VAL_LOSS:" in line:
-                val_loss = float(line.split("VAL_LOSS:")[1].strip())
-                return val_loss
+            if "Val. Loss:" in line:
+                try:
+                    loss = float(line.split("Val. Loss:")[1].strip())
+                    losses.append(loss)
+                except ValueError as ve:
+                    print(f"⚠️ Could not parse loss from line: {line} — {ve}")
+        if losses:
+            recent_losses = losses[-5:]  # Take the last 5 losses
+            avg_loss = sum(recent_losses) / len(recent_losses)
+            return avg_loss
     except Exception as e:
-        print(f"⚠️ Failed to extract validation loss: {e}")
+        print(f"⚠️ Failed to extract validation losses: {e}")
+
     # Penalize if the script fails or doesn't return a metric.
     return float('inf')
 

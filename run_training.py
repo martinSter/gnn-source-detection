@@ -302,9 +302,6 @@ if __name__ == "__main__":
 		if early_stopper.early_stop(valid_res[1]):
 			break
 
-	# Print last validation loss to console
-	print(f'VAL_LOSS: {valid_res[1]}')
-
 	# Plot training curves
 	plot_train_valid_curves(list_train_res, list_valid_res, dirname)
 
