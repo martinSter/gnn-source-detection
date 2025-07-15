@@ -5,7 +5,7 @@ import tempfile
 
 # Path to your training script and network YAML file
 PYTHON_SCRIPT = "run_training.py"
-NWK = "nwk/iceland.yaml"
+NWK = "nwk/karate.yaml"
 
 # How many runs?
 NTRIALS = 100
@@ -19,7 +19,7 @@ def objective(trial):
         "AGGREGATION": "sum",
         "BATCH_NORMALIZATION": True,
         "BATCH_SIZE": trial.suggest_categorical("BATCH_SIZE", [16, 32, 64, 128]),
-        "BETA": 8.5,
+        "BETA": 1.4, # Iceland: 8.5 | Karate: 1.4
         "DROPOUT_RATE": trial.suggest_categorical("DROPOUT_RATE", [0.0, 0.2, 0.4]),
         "EMBED_DIM_PREPROCESS": trial.suggest_categorical("EMBED_DIM_PREPROCESS", [16, 32, 64]),
         "FEATURE_AUGMENTATION": False,
@@ -33,7 +33,7 @@ def objective(trial):
         "PREPROCESSING_LAYERS": trial.suggest_categorical("PREPROCESSING_LAYERS", [0, 1, 2]),
         "SIM_PER_SEED": 200,
         "SKIP": trial.suggest_categorical("SKIP", [True, False]),
-        "T": 0.2,
+        "T": 0.75, # Iceland: 0.2 | Karate: 0.75
     }
 
     # Save params temporarily as JSON
