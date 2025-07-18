@@ -48,7 +48,7 @@ def create_nwk (args):
             return G
         # ============================================
         # EMPIRICAL GRAPHS
-        case "CONFERENCE" | "DOLPHIN" | "FRATERNITY" | "HIGHSCHOOL" | "ICELAND" | "KARATE" | "POWERGRID":
+        case "CONFERENCE" | "DOLPHIN" | "FRATERNITY" | "HIGHSCHOOL" | "ICELAND" | "KARATE" | "POWERGRID" | "AIRTRAFFIC":
             # Open the file with edge list
             with open('nwk/' + model.lower() + '.csv') as f:
                 lines = f.readlines()
