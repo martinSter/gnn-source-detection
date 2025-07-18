@@ -6,6 +6,10 @@ NWK="nwk/iceland.yaml"
 
 mkdir -p "$LOG_DIR"
 
+# -------- GENERATE SEED --------
+SEED=$(od -An -N8 -tu8 < /dev/urandom | tr -d ' ')
+echo "Generated 64-bit seed: $SEED"
+
 # -------- FIXED PARAMETERS --------
 AGG="sum"
 BN=true
@@ -63,7 +67,7 @@ EOF
   echo "🔁 Run $COUNTER (T=$T)..."
   echo "$PARAMS" > "$LOGFILE.params.json"
 
-  python3 -u run_training.py --nwk "$NWK" --params "$(cat "$LOGFILE.params.json")" 2>&1 | tee "$LOGFILE"
+  python3 -u run_training.py --nwk "$NWK" --params "$(cat "$LOGFILE.params.json")" --seed "$SEED" 2>&1 | tee "$LOGFILE"
 done
 
 # -------- DONE --------
