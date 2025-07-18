@@ -19,7 +19,6 @@ from subprocess import check_output
 from random import getrandbits, randint
 
 from nwk import import_nwk, create_nwk
-from dataset import EpiDataset
 from model import GNN
 from evaluate import update, print_results
 from benchmarks import jordan_center
@@ -49,6 +48,14 @@ if __name__ == "__main__":
 		type=json.loads,
 		required=True,
 		help='input parameters'
+	)
+    
+    # Third argument: seed to reproduce same training data for given epi. parameters/network
+	parser.add_argument(
+		'--seed',
+		type=str,
+		required=True,
+		help='seed'
 	)
 
 	# Parse the arguments
@@ -91,7 +98,7 @@ if __name__ == "__main__":
 	print(f'Average degree: {avg_deg}')
 	print(f'Diameter (LCC): {g_diame}')
 
-	 # Write graph to directory from which it will be loaded to create dataset
+	# Write graph to directory from which it will be loaded to create dataset
 	nx.write_edgelist(G, dirname + "/graph.csv", data=False)
 
 	# Adjacency info in the format that PyG model expects
@@ -109,7 +116,7 @@ if __name__ == "__main__":
 	# just provide a modified beta (beta = intended beta / nu) and T 
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
 	# the C code the value beta = 2/0.5 = 4.
-	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["T"] / args.params["NU"]), str(args.params["SIM_PER_SEED"]), str(getrandbits(64))])
+	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["T"] / args.params["NU"]), str(args.params["SIM_PER_SEED"]), args.seed])
 
 	# Decode the C output
 	a = out.decode().split('\n')

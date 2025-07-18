@@ -18,7 +18,6 @@ from subprocess import check_output
 from random import getrandbits, choice
 
 from nwk import import_nwk, create_nwk
-from dataset import EpiDataset
 from model import GNN
 from evaluate import update, print_results
 from benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, iba, soft_margin, mcs_mean_field
