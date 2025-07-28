@@ -20,10 +20,10 @@ from random import getrandbits, randint
 
 from nwk import import_nwk, create_nwk
 from model import GNN
-from evaluate import update, print_results
 from benchmarks import jordan_center
 from utils import one_hot, EarlyStopper, plot_train_valid_curves
 
+from scipy.sparse.linalg import eigsh
 from sklearn.model_selection import train_test_split
 from torch_geometric.loader import DataLoader
 from torch_geometric.utils.convert import from_networkx
@@ -49,8 +49,8 @@ if __name__ == "__main__":
 		required=True,
 		help='input parameters'
 	)
-    
-    # Third argument: seed to reproduce same training data for given epi. parameters/network
+
+	# Third argument: seed to reproduce same training data for given epi. parameters/network
 	parser.add_argument(
 		'--seed',
 		type=str,
@@ -148,12 +148,21 @@ if __name__ == "__main__":
 	# FEATURE AUGMENTATION ------------------------------------
 	# =========================================================
 
+	# Compute normalized graph Laplacian
+	L_norm = nx.normalized_laplacian_matrix(G)
+
+	# Get the first k eigenvectors of norm. graph Laplacian
+	_, eigenvectors = eigsh(L_norm, k=5, which='SM')
+
 	# Compute centrality measures
 	bc = nx.betweenness_centrality(G)
 	cc = nx.closeness_centrality(G)
 
 	# Organize new features in nested list
 	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
+
+	# Add eigenvectors to features list
+	#features.extend(eigenvectors.T.tolist())
 
 	# Count number of features so that we can "soft-code" the
 	# number of input features when we initialize the model.
