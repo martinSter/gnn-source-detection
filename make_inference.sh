@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # -------- CONFIGURATION --------
-PARENT_DIR="Detectability Iceland V01"
+PARENT_DIR="Detectability Karate"
 BASE_PATH="data/$PARENT_DIR"
 
 # -------- RUN INFERENCE --------

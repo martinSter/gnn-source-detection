@@ -9,25 +9,25 @@ echo "Generated 64-bit seed: $SEED"
 # and parameters of the epidemic spread, i.e., how the epidemics are simulated.
 declare -a AGGREGATIONs=("sum")
 declare -a BATCH_NORMALIZATIONs=("true")
-declare -a BATCH_SIZEs=("32" "64" "128")
-declare -a BETAs=("8")
-declare -a DROPOUT_RATEs=("0.0")
+declare -a BATCH_SIZEs=("128")
+declare -a BETAs=("1.4")
+declare -a DROPOUT_RATEs=("0.05")
 declare -a EMBED_DIM_PREPROCESSs=("16")
 declare -a FEATURE_AUGMENTATIONs=("false")
 declare -a HIDDEN_CHANNELSs=("16" "32" "64")
-declare -a LAYERSs=("2" "4" "6")
+declare -a LAYERSs=("2" "3" "4" "5" "6")
 declare -a LEARNING_RATEs=("0.001")
 declare -a NEPOCHSs=("500")
 declare -a NUs=("1.0")
 declare -a PATIENCEs=("5")
-declare -a POSTPROCESSING_LAYERSs=("0" "1" "2")
-declare -a PREPROCESSING_LAYERSs=("0" "1" "2")
-declare -a SIM_PER_SEEDs=("200")
+declare -a POSTPROCESSING_LAYERSs=("1")
+declare -a PREPROCESSING_LAYERSs=("1")
+declare -a SIM_PER_SEEDs=("2000")
 declare -a SKIPs=("true")
-declare -a Ts=("0.2")
+declare -a Ts=("0.75")
 
 # Here we define the file in which the network config is defined.
-NWK="nwk/iceland.yaml"
+NWK="nwk/karate.yaml"
 
 # Number of experiments
 NUM_RUNS=1
