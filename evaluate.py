@@ -5,6 +5,7 @@
 import torch
 import numpy as np
 import networkx as nx
+import propnetscore.node_selection as ns
 from scipy.stats import rankdata
 from utils import log_sum_exp
 
@@ -60,7 +61,7 @@ def reciprocal_rank(predictions, true_source):
 	# We need to multiply with (-1.0) because ranks are assigned
 	# in ascending order. The 'average' method gives the average rank
 	# to all tied elements. Note that if there are e.g. two tied
-	# max. elements, they will have rank 1.5, and the next best 
+	# max. elements, they will have rank 1.5, and the next best
 	# will have rank 3.
 	ranks = rankdata((-1.0) * pred, method='average')
 	# Return the reciprocal rank of true source.
@@ -80,20 +81,47 @@ def credible_set_size(predictions, level=0.9):
 	# Add 1 cause indexing starts at 0.
 	return mask.max(1, True).indices.item() + 1
 
+def scoring_rules(graph, predictions, true_source, method="brier", kappa=1):
+	# Make a copy of the tensor.
+	pred = predictions.detach().clone()
+	# Apply log-sum-exp trick.
+	pred_normalized = log_sum_exp(pred)
+	# Get the adjacency_matrix of the graph.
+	adjacency_matrix = nx.to_numpy_array(graph, weight=None)
+	# Set up the scoring rule.
+	task = ns.NodeSelectionTask(adjacency_matrix, pred_normalized.squeeze().numpy(), true_source)
+	# Return score based on method chosen.
+	match method:
+		case "brier":
+			return task.brier_score()
+		case "log":
+			return task.logarithmic_score()
+		case "resistance":
+			return task.resistance_score()
+		case "diffusion":
+			return task.diffusion_score(kappa)
+		case _:
+			raise ValueError(f"Unknown method: {method}")
+
 # Function to update all evaluation measures in a dict.
-def update(label, graph, predictions, results_dict, resfile, css=True):
+def update(label, graph, predictions, results_dict, resfile, distr=True):
 	# Compute performance measures
 	t1 = int(top_k(predictions, label, 1))
 	t3 = int(top_k(predictions, label, 3))
 	t5 = int(top_k(predictions, label, 5))
 	ed = error_distance(graph, predictions, label)
 	rr = reciprocal_rank(predictions, label)
-	# Optional evaluation of credible set size.
-	if css:
+	# Optional evaluation of credible set size and scoring rule.
+	if distr:
 		cs = credible_set_size(predictions, level=0.9)
+		sr1 = scoring_rules(graph, predictions, label, method="brier")
+		#sr2 = scoring_rules(graph, predictions, label, method="resistance")
+		#sr3 = scoring_rules(graph, predictions, label, method="diffusion", kappa=1)
+		#sr4 = scoring_rules(graph, predictions, label, method="diffusion", kappa=2)
+		#sr5 = scoring_rules(graph, predictions, label, method="diffusion", kappa=3)
 	# Add results to file
-	if css:
-		resfile.write("{}, {}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr, cs))
+	if distr:
+		resfile.write("{}, {}, {}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr, cs, sr1))
 	else:
 		resfile.write("{}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr))
 	# Add measures to dict
@@ -102,16 +130,26 @@ def update(label, graph, predictions, results_dict, resfile, css=True):
 	results_dict['top-5'] += t5
 	results_dict['aed'] += ed
 	results_dict['arr'] += rr
-	if css:
+	if distr:
 		results_dict['css'] += cs
+		results_dict['sru1'] += sr1
+		#results_dict['sru2'] += sr2
+		#results_dict['sru3'] += sr3
+		#results_dict['sru4'] += sr4
+		#results_dict['sru5'] += sr5
 
 # Function to print results to console.
-def print_results(results_dict, css=True):
+def print_results(results_dict, distr=True):
 	print(f'Top-1 Acc.: {results_dict["top-1"]:.4f}')
 	print(f'Top-3 Acc.: {results_dict["top-3"]:.4f}')
 	print(f'Top-5 Acc.: {results_dict["top-5"]:.4f}')
 	print(f'Avg. error dist.: {results_dict["aed"]:.4f}')
 	print(f'Avg. reciprocal rank: {results_dict["arr"]:.4f}')
-	# Optionally, print credible set size to console.
-	if css:
+	# Optionally, print credible set size and scoring rules to console.
+	if distr:
 		print(f'Avg. credible set size: {results_dict["css"]:.4f}')
+		print(f'Avg. scoring rule (Brier): {results_dict["sru1"]:.4f}')
+		#print(f'Avg. scoring rule (Resistance): {results_dict["sru2"]:.4f}')
+		#print(f'Avg. scoring rule (Diffusion, Kappa = 1): {results_dict["sru3"]:.4f}')
+		#print(f'Avg. scoring rule (Diffusion, Kappa = 2): {results_dict["sru4"]:.4f}')
+		#print(f'Avg. scoring rule (Diffusion, Kappa = 3): {results_dict["sru5"]:.4f}')
