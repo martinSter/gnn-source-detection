@@ -54,8 +54,12 @@ def create_nwk (args):
                 lines = f.readlines()
             # Create the edge list
             elist = [list(map(int, line.strip().split())) for line in lines]
+            # Find the number of nodes based on edgelist
+            n_nodes = max(elist, key = lambda i : i)[0] + 1
             # Empty graph
             G = nx.Graph()
+            # Add nodes
+            G.add_nodes_from([v for v in range(n_nodes)])
             # Add edges
             G.add_edges_from(elist)
             # Terminate if last node is isolate

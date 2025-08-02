@@ -20,11 +20,12 @@ from random import getrandbits, randint
 
 from nwk import import_nwk, create_nwk
 from model import GNN
-from benchmarks import jordan_center
+from evaluate import top_k, scoring_rules
 from utils import one_hot, EarlyStopper, plot_train_valid_curves
 
 from scipy.sparse.linalg import eigsh
 from sklearn.model_selection import train_test_split
+from sklearn.metrics import brier_score_loss
 from torch_geometric.loader import DataLoader
 from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
@@ -162,7 +163,7 @@ if __name__ == "__main__":
 	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
 
 	# Add eigenvectors to features list
-	#features.extend(eigenvectors.T.tolist())
+	features.extend(eigenvectors.T.tolist())
 
 	# Count number of features so that we can "soft-code" the
 	# number of input features when we initialize the model.
@@ -177,12 +178,14 @@ if __name__ == "__main__":
 
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
 	indices = torch.arange(n_nodes * args.params["SIM_PER_SEED"])
-	# Sample the indices for stratified train-valid split.
-	train_indices, valid_indices = train_test_split(indices, test_size=2/10, stratify=y)
+	# Sample the indices for stratified train-valid-test split.
+	train_indices, valid_indices = train_test_split(indices, test_size=4/10, stratify=y, random_state=42)
+	valid_indices, test_indices = train_test_split(valid_indices, test_size=5/10, stratify=y[valid_indices], random_state=42)
 
 	print('============================')
 	print(f'Training examples: {len(train_indices)}')
 	print(f'Validation examples: {len(valid_indices)}')
+	print(f'Test examples: {len(test_indices)}')
 
 	# Create the mini-batches
 	# Why do we create mini-batches for validation set too?
@@ -218,7 +221,7 @@ if __name__ == "__main__":
 	print(model)
 
 	# Specify optimizer and learning rate
-	optimizer = torch.optim.Adam(model.parameters(), lr=args.params["LEARNING_RATE"])
+	optimizer = torch.optim.Adam(model.parameters(), lr=args.params["LEARNING_RATE"], weight_decay=5e-4)
 
 	# Training function
 	def train(loader, augment_feat=None):
@@ -323,5 +326,33 @@ if __name__ == "__main__":
 
 	# Save model weights
 	torch.save(model.state_dict(), dirname + '/model_weights.pth')
+
+	# ================================================
+	# GENERALIZATION ERROR ------------------------------------
+	# =========================================================
+
+	# Turn-off training mode.
+	model.eval()
+
+	# Empty list for results.
+	test_results = []
+
+	# Iterate over test data.
+	for idx in test_indices:
+		# Get the one-hot encoded states for the current test data point.
+		states_current = X[idx,:,:]
+		# Augment with additional features if setup is like that.
+		if args.params["FEATURE_AUGMENTATION"]:
+			states_current = torch.cat((states_current, torch.tensor(features)), dim=1)
+		# Forward pass to compute model predictions.
+		out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
+		# Add top-5 accuracy to list.
+		test_results.append(int(top_k(out, y[idx], 1)))
+		#test_results.append(scoring_rules(G, out, y[idx], method="brier"))
+
+	# Print generalization error/score to console.
+	print(f'GENERALIZATION SCORE: {np.mean(test_results)}')
+	print(f'GENERALIZATION SCORE (SEM): {np.mean(test_results) * (1 - np.mean(test_results)) / np.sqrt(len(test_results))}')
+	#print(f'GENERALIZATION SCORE (SEM): {np.std(test_results) / np.sqrt(len(test_results))}')
 
 	# -----------------------------------------------------------------

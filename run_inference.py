@@ -19,7 +19,7 @@ from random import getrandbits, choice
 
 from nwk import import_nwk, create_nwk
 from model import GNN
-from evaluate import update, print_results
+from evaluate import update, print_results, top_k
 from benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, iba, soft_margin, mcs_mean_field
 from utils import one_hot, log_sum_exp
 
@@ -29,10 +29,11 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Number of test simulations per source node.
-SIM_PER_SEED = 100
+SIM_PER_SEED = 200
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
 RANDOM_SEED = 4253219522064423224
+#RANDOM_SEED = 4253219522064423221
 
 # =========================================================
 
@@ -62,7 +63,7 @@ if __name__ == "__main__":
 	edges = list(map(tuple, edges))
 
 	# Find the number of nodes based on edgelist
-	n_nodes = max(edges, key = lambda i : i)[0] + 1
+	n_nodes = p["GRAPH_SIZE"]
 
 	# Create empty graph.
 	G = nx.Graph()
@@ -138,7 +139,7 @@ if __name__ == "__main__":
 	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
 
 	# Add eigenvectors to features list
-	#features.extend(eigenvectors.T.tolist())
+	features.extend(eigenvectors.T.tolist())
 
 	# Count number of features so that we can "soft-code" the
 	# number of input features when we initialize the model.
@@ -213,7 +214,7 @@ if __name__ == "__main__":
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
-			out[:,susceptible] = -float('inf')
+			#out[:,susceptible] = -float('inf')
 			# Update evaluation measures in dict.
 			update(y[idx], G, out, res_gnn, resfile)
 
@@ -224,6 +225,8 @@ if __name__ == "__main__":
 	print('============================')
 	print('GNN RESULTS')
 	print_results(res_gnn)
+
+	sys.exit()
 
 	# =========================================================
 	# RANDOM --------------------------------------------------
