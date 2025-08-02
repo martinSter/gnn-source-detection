@@ -179,8 +179,8 @@ if __name__ == "__main__":
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
 	indices = torch.arange(n_nodes * args.params["SIM_PER_SEED"])
 	# Sample the indices for stratified train-valid-test split.
-	train_indices, valid_indices = train_test_split(indices, test_size=4/10, stratify=y, random_state=42)
-	valid_indices, test_indices = train_test_split(valid_indices, test_size=5/10, stratify=y[valid_indices], random_state=42)
+	train_indices, valid_indices = train_test_split(indices, test_size=3/10, stratify=y, random_state=42)
+	valid_indices, test_indices = train_test_split(valid_indices, test_size=1/2, stratify=y[valid_indices], random_state=42)
 
 	print('============================')
 	print(f'Training examples: {len(train_indices)}')
@@ -347,12 +347,10 @@ if __name__ == "__main__":
 		# Forward pass to compute model predictions.
 		out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
 		# Add top-5 accuracy to list.
-		test_results.append(int(top_k(out, y[idx], 1)))
-		#test_results.append(scoring_rules(G, out, y[idx], method="brier"))
+		test_results.append(scoring_rules(G, out, y[idx], method="brier"))
 
 	# Print generalization error/score to console.
 	print(f'GENERALIZATION SCORE: {np.mean(test_results)}')
-	print(f'GENERALIZATION SCORE (SEM): {np.mean(test_results) * (1 - np.mean(test_results)) / np.sqrt(len(test_results))}')
-	#print(f'GENERALIZATION SCORE (SEM): {np.std(test_results) / np.sqrt(len(test_results))}')
+	print(f'GENERALIZATION SCORE (SEM): {np.std(test_results) / np.sqrt(len(test_results))}')
 
 	# -----------------------------------------------------------------
