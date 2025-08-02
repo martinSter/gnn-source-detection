@@ -295,6 +295,10 @@ if __name__ == "__main__":
 	list_train_res = []
 	list_valid_res = []
 
+	# Initialize two variables so we can restore model with best validation loss.
+	best_valid_loss = float('inf')
+	best_model_state = None
+
 	print('============================')
 
 	# Actual training (iteration over epochs)
@@ -317,6 +321,11 @@ if __name__ == "__main__":
 		list_valid_res.append(valid_res)
 		# Print results to console
 		print(f'Epoch: {epoch:03d}, Train Acc: {train_res[0]:.4f}, Train Loss: {train_res[1]:.4f}, Val. Acc: {valid_res[0]:.4f}, Val. Loss: {valid_res[1]:.4f}')
+		# If current validation loss is smaller than previously best loss,
+		# then save model weights in best_model_state.
+		if valid_res[1] < best_valid_loss:
+			best_valid_loss = valid_res[1]
+			best_model_state = model.state_dict()
 		# Checky if we stop training early
 		if early_stopper.early_stop(valid_res[1]):
 			break
@@ -325,11 +334,29 @@ if __name__ == "__main__":
 	plot_train_valid_curves(list_train_res, list_valid_res, dirname)
 
 	# Save model weights
-	torch.save(model.state_dict(), dirname + '/model_weights.pth')
+	torch.save(best_model_state, dirname + '/model_weights.pth')
 
-	# ================================================
+	# =========================================================
 	# GENERALIZATION ERROR ------------------------------------
 	# =========================================================
+
+	# Initialize the model architecture
+	model = GNN(
+		num_preprocess_layers=args.params["PREPROCESSING_LAYERS"],
+		embed_dim_preprocess=args.params["EMBED_DIM_PREPROCESS"],
+		num_postprocess_layers=args.params["POSTPROCESSING_LAYERS"],
+		num_conv_layers=args.params["LAYERS"],
+		aggr=args.params["AGGREGATION"],
+		num_node_features=num_node_features,
+		hidden_channels=args.params["HIDDEN_CHANNELS"],
+		num_classes=n_nodes,
+		dropout_rate=args.params["DROPOUT_RATE"],
+		batch_norm=args.params["BATCH_NORMALIZATION"],
+		skip=args.params["SKIP"]
+	)
+
+	# Load trained model weights from file.
+	model.load_state_dict(best_model_state)
 
 	# Turn-off training mode.
 	model.eval()
