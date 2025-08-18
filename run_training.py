@@ -163,7 +163,7 @@ if __name__ == "__main__":
 	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
 
 	# Add eigenvectors to features list
-	features.extend(eigenvectors.T.tolist())
+	#features.extend(eigenvectors.T.tolist())
 
 	# Count number of features so that we can "soft-code" the
 	# number of input features when we initialize the model.
@@ -180,12 +180,10 @@ if __name__ == "__main__":
 	indices = torch.arange(n_nodes * args.params["SIM_PER_SEED"])
 	# Sample the indices for stratified train-valid-test split.
 	train_indices, valid_indices = train_test_split(indices, test_size=3/10, stratify=y, random_state=42)
-	valid_indices, test_indices = train_test_split(valid_indices, test_size=1/2, stratify=y[valid_indices], random_state=42)
 
 	print('============================')
 	print(f'Training examples: {len(train_indices)}')
 	print(f'Validation examples: {len(valid_indices)}')
-	print(f'Test examples: {len(test_indices)}')
 
 	# Create the mini-batches
 	# Why do we create mini-batches for validation set too?
@@ -336,48 +334,5 @@ if __name__ == "__main__":
 	# Save model weights
 	torch.save(best_model_state, dirname + '/model_weights.pth')
 
-	# =========================================================
-	# GENERALIZATION ERROR ------------------------------------
-	# =========================================================
-
-	# Initialize the model architecture
-	model = GNN(
-		num_preprocess_layers=args.params["PREPROCESSING_LAYERS"],
-		embed_dim_preprocess=args.params["EMBED_DIM_PREPROCESS"],
-		num_postprocess_layers=args.params["POSTPROCESSING_LAYERS"],
-		num_conv_layers=args.params["LAYERS"],
-		aggr=args.params["AGGREGATION"],
-		num_node_features=num_node_features,
-		hidden_channels=args.params["HIDDEN_CHANNELS"],
-		num_classes=n_nodes,
-		dropout_rate=args.params["DROPOUT_RATE"],
-		batch_norm=args.params["BATCH_NORMALIZATION"],
-		skip=args.params["SKIP"]
-	)
-
-	# Load trained model weights from file.
-	model.load_state_dict(best_model_state)
-
-	# Turn-off training mode.
-	model.eval()
-
-	# Empty list for results.
-	test_results = []
-
-	# Iterate over test data.
-	for idx in test_indices:
-		# Get the one-hot encoded states for the current test data point.
-		states_current = X[idx,:,:]
-		# Augment with additional features if setup is like that.
-		if args.params["FEATURE_AUGMENTATION"]:
-			states_current = torch.cat((states_current, torch.tensor(features)), dim=1)
-		# Forward pass to compute model predictions.
-		out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
-		# Add top-5 accuracy to list.
-		test_results.append(scoring_rules(G, out, y[idx], method="brier"))
-
-	# Print generalization error/score to console.
-	print(f'GENERALIZATION SCORE: {np.mean(test_results)}')
-	print(f'GENERALIZATION SCORE (SEM): {np.std(test_results) / np.sqrt(len(test_results))}')
-
-	# -----------------------------------------------------------------
+	# Print message to console
+	print(f'Saving model that yielded validation loss of {best_valid_loss:.4f}.')
