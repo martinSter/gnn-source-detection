@@ -101,7 +101,7 @@ class GNN(torch.nn.Module):
 		# PReLU activation
 		self.final.append(torch.nn.PReLU())
 
-	def forward(self, x, edge_index, batch):
+	def forward(self, x, edge_index, edge_weights, batch):
 
 		# Preprocessing layers
 		x1 = self.preprocess(x)
@@ -111,7 +111,7 @@ class GNN(torch.nn.Module):
 		# need to pass edge_index here. Thus, we make this a bit more explicite.
 		for i, conv in enumerate(self.convs):
 			# Graph convolution
-			x1 = conv(x1, edge_index)
+			x1 = conv(x1, edge_index, edge_weights)
 			# Batch normalization (if it is "on").
 			if self.batch_norm:
 				x1 = self.banor[i](x1)

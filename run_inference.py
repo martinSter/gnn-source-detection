@@ -29,11 +29,11 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Number of test simulations per source node.
-SIM_PER_SEED = 200
+SIM_PER_SEED = 100
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
-RANDOM_SEED = 4253219522064423224
-#RANDOM_SEED = 4253219522064423221
+#RANDOM_SEED = 4253219522064423224
+RANDOM_SEED = 4253219522064423221
 
 # =========================================================
 
@@ -78,6 +78,14 @@ if __name__ == "__main__":
 
 	# Adjacency info in the format that PyG model expects
 	edge_index = from_networkx(G).edge_index
+
+	# Import edge weights
+	if p["EDGE_WEIGHTS"]:
+		# If the graph has edge weights, we import them
+		weights = torch.load(dirname + "/edge_weights.pt")
+	else:
+		# Otherwise, we just set them to None
+		weights = None
 
 	# =========================================================
 	# TEST DATA -----------------------------------------------
@@ -139,7 +147,7 @@ if __name__ == "__main__":
 	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
 
 	# Add eigenvectors to features list
-	features.extend(eigenvectors.T.tolist())
+	#features.extend(eigenvectors.T.tolist())
 
 	# Count number of features so that we can "soft-code" the
 	# number of input features when we initialize the model.
@@ -207,7 +215,7 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Forward pass to compute model predictions.
-			out = model(states_current, edge_index, torch.zeros(n_nodes, dtype=torch.int64))
+			out = model(states_current, edge_index, weights, torch.zeros(n_nodes, dtype=torch.int64))
 			# Add output to ensemble predictions.
 			ensemble[idx,:] += log_sum_exp(out.detach().clone())[0]
 			# Output the (log-softmax) probability distribution
@@ -226,7 +234,7 @@ if __name__ == "__main__":
 	print('GNN RESULTS')
 	print_results(res_gnn)
 
-	sys.exit()
+	#sys.exit()
 
 	# =========================================================
 	# RANDOM --------------------------------------------------
@@ -256,6 +264,8 @@ if __name__ == "__main__":
 	print('============================')
 	print('RANDOM RESULTS')
 	print_results(res_random, distr=False)
+
+	#sys.exit()
 
 	# =========================================================
 	# JORDAN CENTER -------------------------------------------
@@ -409,7 +419,7 @@ if __name__ == "__main__":
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
 	indices = torch.arange(X_sim.shape[0])
 	# Sample the indices for stratified train-valid split.
-	train_indices, valid_indices = train_test_split(indices, test_size=1/10, stratify=y_sim)
+	train_indices, valid_indices = train_test_split(indices, test_size=2/10, stratify=y_sim)
 
 	# Possible hyperparamter values a^2.
 	a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)])

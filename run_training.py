@@ -85,6 +85,7 @@ if __name__ == "__main__":
 
 	# Add to dict with parameters
 	args.params["GRAPH"] = nwk_args["graph"]
+	args.params["EDGE_WEIGHTS"] = nwk_args["weights"]
 	args.params["GRAPH_SIZE"] = n_nodes
 
 	# Export YAML file with import configuration parameters
@@ -99,11 +100,18 @@ if __name__ == "__main__":
 	print(f'Average degree: {avg_deg}')
 	print(f'Diameter (LCC): {g_diame}')
 
-	# Write graph to directory from which it will be loaded to create dataset
+	# Write graph to directory
 	nx.write_edgelist(G, dirname + "/graph.csv", data=False)
 
-	# Adjacency info in the format that PyG model expects
-	edge_index = from_networkx(G).edge_index
+	# Adjacency info and edge weights in the format that PyG model expects
+	if nwk_args["weights"]:
+		edge_index, weights, _ = from_networkx(G, group_edge_attrs="all")
+		edge_index, weights = edge_index[1], weights[1]
+		# We save the weights
+		torch.save(weights, dirname + "/edge_weights.pt")
+	else:
+		# If there are no edge weights, we set them to None
+		edge_index, weights = from_networkx(G).edge_index, None
 
 	# =========================================================
 	# TRAINING DATA -------------------------------------------
@@ -222,7 +230,7 @@ if __name__ == "__main__":
 	optimizer = torch.optim.Adam(model.parameters(), lr=args.params["LEARNING_RATE"], weight_decay=5e-4)
 
 	# Training function
-	def train(loader, augment_feat=None):
+	def train(loader, weights, augment_feat=None):
 		# Turn-on training mode
 		model.train()
 		# Clear gradients
@@ -239,10 +247,16 @@ if __name__ == "__main__":
 				new_feat = torch.tensor(augment_feat * len(idx))
 				# Add features as new columns
 				x = torch.cat((x, new_feat), dim=1)
+			# Batched edge weights
+			if weights is not None:
+				batched_weights = torch.cat([weights] * len(idx))
+			# If no edge weights are used, we set them to None
+			else:
+				batched_weights = None
 			# Batch vector assigning each node to specific training example
 			batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
 			# Perform a single forward pass
-			out = model(x, batched_edge_index, batch)
+			out = model(x, batched_edge_index, batched_weights, batch)
 			# Compute the loss
 			loss = F.nll_loss(out, y[idx])
 			# Backward pass
@@ -253,7 +267,7 @@ if __name__ == "__main__":
 			optimizer.zero_grad()
 
 	# Test function
-	def test(loader, augment_feat=None):
+	def test(loader, weights, augment_feat=None):
 		# Turn-off training mode for all layers where it is relevant
 		model.eval()
 		# Initialize number of correct predictions and loss to 0
@@ -273,10 +287,16 @@ if __name__ == "__main__":
 					new_feat = torch.tensor(augment_feat * len(idx))
 					# Add features as new columns
 					x = torch.cat((x, new_feat), dim=1)
+				# Batched edge weights
+				if weights is not None:
+					batched_weights = torch.cat([weights] * len(idx))
+				# If no edge weights are used, we set them to None
+				else:
+					batched_weights = None
 				# Batch vector assigning each node to specific training example
 				batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
 				# Forward pass to compute model predictions
-				out = model(x, batched_edge_index, batch)
+				out = model(x, batched_edge_index, batched_weights, batch)
 				# Get the output class with highest probability
 				pred = out.argmax(dim=1)
 				# Add number of correct predictions in current batch to 'correct'
@@ -304,16 +324,16 @@ if __name__ == "__main__":
 		# Train depending on whether features are augmented or not.
 		if args.params["FEATURE_AUGMENTATION"]:
 			# Train model
-			train(train_loader, features)
+			train(train_loader, weights, features)
 			# Compute accuracy on train and test
-			train_res = test(train_loader, features)
-			valid_res = test(valid_loader, features)
+			train_res = test(train_loader, weights, features)
+			valid_res = test(valid_loader, weights, features)
 		else:
 			# Train model
-			train(train_loader)
+			train(train_loader, weights)
 			# Compute accuracy on train and test
-			train_res = test(train_loader)
-			valid_res = test(valid_loader)
+			train_res = test(train_loader, weights)
+			valid_res = test(valid_loader, weights)
 		# Append results to lists for plotting
 		list_train_res.append(train_res)
 		list_valid_res.append(valid_res)

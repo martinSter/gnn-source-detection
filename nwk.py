@@ -2,6 +2,7 @@
 # Functions to import empirical networks or to generate synthetic networks
 # --------------------------------------------------------------------------
 
+import torch
 import networkx as nx
 from random import getrandbits
 from subprocess import Popen, PIPE, STDOUT
@@ -53,15 +54,26 @@ def create_nwk (args):
             with open('nwk/' + model.lower() + '.csv') as f:
                 lines = f.readlines()
             # Create the edge list
-            elist = [list(map(int, line.strip().split())) for line in lines]
+            elist = [tuple(map(int, line.strip().split())) for line in lines]
             # Find the number of nodes based on edgelist
             n_nodes = max(elist, key = lambda i : i)[0] + 1
+            # Load weights if there are any
+            if (args["weights"]):
+                with open('nwk/' + model.lower() + '_weights.csv') as f:
+                    lines = f.readlines()
+                # Create the tensor
+                weights = [int(line.strip()) for line in lines]
+                # Add weights to edge list
+                elist = [t + (n,) for t, n in zip(elist, weights)]
             # Empty graph
             G = nx.Graph()
             # Add nodes
             G.add_nodes_from([v for v in range(n_nodes)])
-            # Add edges
-            G.add_edges_from(elist)
+            # Add edges to graph based on whether there are weights or not
+            if (args["weights"]):
+                G.add_weighted_edges_from(elist)
+            else:
+                G.add_edges_from(elist)
             # Terminate if last node is isolate
             if (G.number_of_nodes() - 1 in list(nx.isolates(G))):
                 raise Exception("Node with highest ID is isolate.")
