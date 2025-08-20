@@ -28,21 +28,21 @@ def objective(trial):
         "AGGREGATION": "sum",
         "BATCH_NORMALIZATION": True,
         "BATCH_SIZE": 128,
-        "BETA": 1.4, # Iceland: 8.5 | Karate: 1.4 | Dolphin: 0.9
-        "DROPOUT_RATE": trial.suggest_categorical("DROPOUT_RATE", [0.0, 0.2, 0.4]),
+        "BETA": 1.3, # Karate: 1.3 | Iceland: 5.1 | Dolphin: 0.9 | Fraternity: 0.073
+        "DROPOUT_RATE": trial.suggest_categorical("DROPOUT_RATE", [0.0, 0.1, 0.2, 0.3]),
         "EMBED_DIM_PREPROCESS": trial.suggest_categorical("EMBED_DIM_PREPROCESS", [16, 32, 64]),
         "FEATURE_AUGMENTATION": False,
         "HIDDEN_CHANNELS": trial.suggest_categorical("HIDDEN_CHANNELS", [16, 32, 64]),
-        "LAYERS": trial.suggest_categorical("LAYERS", [2, 3, 4, 5, 6]),
+        "LAYERS": trial.suggest_categorical("LAYERS", [2, 3, 4, 5, 6, 7, 8]),
         "LEARNING_RATE": 0.001,
         "NEPOCHS": 500,
         "NU": 1.0,
         "PATIENCE": 5,
         "POSTPROCESSING_LAYERS": trial.suggest_categorical("POSTPROCESSING_LAYERS", [0, 1, 2]),
         "PREPROCESSING_LAYERS": trial.suggest_categorical("PREPROCESSING_LAYERS", [0, 1, 2]),
-        "SIM_PER_SEED": 100,
+        "SIM_PER_SEED": 500,
         "SKIP": trial.suggest_categorical("SKIP", [True, False]),
-        "T": 0.75, # Iceland: 0.2 | Karate: 0.75 | Dolphin: 2.0
+        "T": 0.85, # Karate: 0.85 | Iceland: 0.34 | Dolphin: 2.2 | Fraternity: 3.5
     }
 
     # Save params temporarily as JSON
@@ -65,7 +65,6 @@ def objective(trial):
     
     # Try to compute the average over the last 5 validation set losses.
     try:
-        losses = []
         for line in result.stdout.splitlines():
             if "Val. Loss:" in line:
                 try:
@@ -74,7 +73,7 @@ def objective(trial):
                 except ValueError as ve:
                     print(f"⚠️ Could not parse loss from line: {line} — {ve}")
         if losses:
-            recent_losses = losses[-5:]
+            recent_losses = losses[-5:]  # Take the last 5 losses
             avg_loss = sum(recent_losses) / len(recent_losses)
             return avg_loss
     except Exception as e:
@@ -85,7 +84,7 @@ def objective(trial):
 
 # Run the optimization.
 if __name__ == "__main__":
-    # Initialize the optimizer (loss should be minimized).
+    # Initialize the optimizer (top-5 accuracy should be maximized).
     study = optuna.create_study(direction="minimize")
     # Optimize.
     study.optimize(objective, n_trials=NTRIALS)
