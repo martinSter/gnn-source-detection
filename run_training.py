@@ -236,8 +236,6 @@ if __name__ == "__main__":
 	def train(loader, weights, augment_feat=None):
 		# Turn-on training mode
 		model.train()
-		# Clear gradients
-		optimizer.zero_grad()
 		# Iterate over the training batches
 		for idx in loader:
 			# Batched edge_index (in order to mini-batch)
@@ -258,6 +256,8 @@ if __name__ == "__main__":
 				batched_weights = None
 			# Batch vector assigning each node to specific training example
 			batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
+			# Clear gradients
+			optimizer.zero_grad()
 			# Perform a single forward pass
 			out = model(x, batched_edge_index, batched_weights, batch)
 			# Compute the loss
@@ -267,8 +267,6 @@ if __name__ == "__main__":
 			loss.backward()
 			# Gradient descent step
 			optimizer.step()
-			# Clear gradients
-			optimizer.zero_grad()
 
 	# Test function
 	def test(loader, weights, augment_feat=None):
