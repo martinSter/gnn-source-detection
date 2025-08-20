@@ -201,7 +201,7 @@ if __name__ == "__main__":
 	# GNN -----------------------------------------------------
 
 	# Dictionary to store results in.
-	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1"], 0.0)
+	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_GNN.txt', 'w') as resfile:
@@ -440,7 +440,7 @@ if __name__ == "__main__":
 	a_sq_opt = a_sq[torch.argmax(valid_res)]
 
 	# Dictionary to store results in.
-	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1"], 0.0)
+	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_SME.txt', 'w') as resfile:
@@ -476,7 +476,7 @@ if __name__ == "__main__":
 	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
 
 	# Dictionary to store results in.
-	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1"], 0.0)
+	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_MCS.txt', 'w') as resfile:
@@ -510,7 +510,7 @@ if __name__ == "__main__":
 	# ENSEMBLE ------------------------------------------------
 
 	# Dictionary to store results in.
-	res_ens = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1"], 0.0)
+	res_ens = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
 	# Open txt file for results
 	with open(dirname + '/inference/results_ENS.txt', 'w') as resfile:

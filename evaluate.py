@@ -8,6 +8,8 @@ import networkx as nx
 import propnetscore.node_selection as ns
 from scipy.stats import rankdata
 from utils import log_sum_exp
+from model import ResistanceLoss
+from functools import lru_cache
 
 def error_distance(graph, predictions, true_source):
 	# Make a copy of the tensor so we can modify it here.
@@ -103,6 +105,19 @@ def scoring_rules(graph, predictions, true_source, method="brier", kappa=1):
 		case _:
 			raise ValueError(f"Unknown method: {method}")
 
+@lru_cache(maxsize=1)
+def resistance_score(graph, predictions, true_source):
+	# Make a copy of the tensor.
+	pred = predictions.detach().clone()
+	# Apply log-sum-exp trick.
+	pred_normalized = log_sum_exp(pred)
+	# Get adjacency matrix in torch format.
+	adj = torch.from_numpy(nx.to_numpy_array(graph, weight=None))
+	# Initialize ResistanceLoss (it is cached after first time).
+	criterion = ResistanceLoss(adj)
+	# Return resistance score.
+	return criterion(pred_normalized, true_source, log_softmax=False)
+
 # Function to update all evaluation measures in a dict.
 def update(label, graph, predictions, results_dict, resfile, distr=True):
 	# Compute performance measures
@@ -115,13 +130,14 @@ def update(label, graph, predictions, results_dict, resfile, distr=True):
 	if distr:
 		cs = credible_set_size(predictions, level=0.9)
 		sr1 = scoring_rules(graph, predictions, label, method="brier")
+		sr2 = resistance_score(graph, predictions, label)
 		#sr2 = scoring_rules(graph, predictions, label, method="resistance")
 		#sr3 = scoring_rules(graph, predictions, label, method="diffusion", kappa=1)
 		#sr4 = scoring_rules(graph, predictions, label, method="diffusion", kappa=2)
 		#sr5 = scoring_rules(graph, predictions, label, method="diffusion", kappa=3)
 	# Add results to file
 	if distr:
-		resfile.write("{}, {}, {}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr, cs, sr1))
+		resfile.write("{}, {}, {}, {}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr, cs, sr1, sr2))
 	else:
 		resfile.write("{}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr))
 	# Add measures to dict
@@ -133,6 +149,7 @@ def update(label, graph, predictions, results_dict, resfile, distr=True):
 	if distr:
 		results_dict['css'] += cs
 		results_dict['sru1'] += sr1
+		results_dict['sru2'] += sr2
 		#results_dict['sru2'] += sr2
 		#results_dict['sru3'] += sr3
 		#results_dict['sru4'] += sr4
@@ -149,7 +166,7 @@ def print_results(results_dict, distr=True):
 	if distr:
 		print(f'Avg. credible set size: {results_dict["css"]:.4f}')
 		print(f'Avg. scoring rule (Brier): {results_dict["sru1"]:.4f}')
-		#print(f'Avg. scoring rule (Resistance): {results_dict["sru2"]:.4f}')
+		print(f'Avg. scoring rule (Resistance): {results_dict["sru2"]:.4f}')
 		#print(f'Avg. scoring rule (Diffusion, Kappa = 1): {results_dict["sru3"]:.4f}')
 		#print(f'Avg. scoring rule (Diffusion, Kappa = 2): {results_dict["sru4"]:.4f}')
 		#print(f'Avg. scoring rule (Diffusion, Kappa = 3): {results_dict["sru5"]:.4f}')
