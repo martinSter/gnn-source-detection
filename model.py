@@ -1,7 +1,56 @@
 import torch
 import torch.nn.functional as F
+import numpy as np
 from torch.nn import Linear, Sequential
 from torch_geometric.nn import GCNConv, GraphConv, SAGEConv, GATConv, GINConv
+
+class ResistanceLoss(torch.nn.Module):
+    def __init__(self, adjacency_matrix: torch.Tensor):
+        super().__init__()
+        # Ensure adjacency is float tensor
+        self.adjacency_matrix = adjacency_matrix.float()
+        self.size = self.adjacency_matrix.shape[0]
+
+        # Degree matrix (diagonal of row sums)
+        degree_values = torch.sum(self.adjacency_matrix, dim=1)
+        self.degree_matrix = torch.diag(degree_values)
+
+        # Laplacian
+        self.laplacian = self.degree_matrix - self.adjacency_matrix
+
+        # Pseudo-inverse of Laplacian
+        self.laplacian_inv = torch.linalg.pinv(self.laplacian)
+
+        # Resistance distance matrix
+        diag = torch.diag(self.laplacian_inv)  # shape (size,)
+        self.resistance = diag[:, None] + diag[None, :] - 2 * self.laplacian_inv
+
+    def forward(self, y_pred: torch.Tensor, y_true: torch.Tensor, log_softmax=True, reduction='mean'):
+        
+        # Ensure y_pred is 2D
+        if y_pred.dim() == 1:
+            y_pred = y_pred.unsqueeze(0)
+
+        # Transform to prob. if log_softmax==True
+        if log_softmax:
+            y_pred = y_pred.exp()
+
+        # To index
+        rows, cols = y_true.tolist(), list(range(y_pred.shape[0]))
+
+        # Expected residual (indexing into resistance @ y_pred^T)
+        expected_residual = (self.resistance @ y_pred.T)[rows, cols]
+        # Regularisation term
+        regularisation = 0.5 * torch.sum((y_pred @ self.resistance) * y_pred, dim=1)
+        # Compute loss
+        loss = expected_residual - regularisation
+
+        if reduction == 'mean':
+            return loss.mean()
+        elif reduction == 'sum':
+            return loss.sum()
+        else:
+            return loss
 
 class GNN(torch.nn.Module):
 	def __init__(self, num_preprocess_layers, embed_dim_preprocess, num_postprocess_layers, num_conv_layers, aggr, num_node_features, hidden_channels, num_classes, dropout_rate, batch_norm, skip):

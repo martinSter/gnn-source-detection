@@ -19,7 +19,7 @@ from subprocess import check_output
 from random import getrandbits, randint
 
 from nwk import import_nwk, create_nwk
-from model import GNN
+from model import GNN, ResistanceLoss
 from evaluate import top_k, scoring_rules
 from utils import one_hot, EarlyStopper, plot_train_valid_curves
 
@@ -229,6 +229,9 @@ if __name__ == "__main__":
 	# Specify optimizer and learning rate
 	optimizer = torch.optim.Adam(model.parameters(), lr=args.params["LEARNING_RATE"], weight_decay=5e-4)
 
+	# Setup custom loss
+	#criterion = ResistanceLoss(torch.from_numpy(nx.to_numpy_array(G, weight=None)))
+
 	# Training function
 	def train(loader, weights, augment_feat=None):
 		# Turn-on training mode
@@ -259,6 +262,7 @@ if __name__ == "__main__":
 			out = model(x, batched_edge_index, batched_weights, batch)
 			# Compute the loss
 			loss = F.nll_loss(out, y[idx])
+			#loss = criterion(out, y[idx], reduction='sum')
 			# Backward pass
 			loss.backward()
 			# Gradient descent step
@@ -303,7 +307,8 @@ if __name__ == "__main__":
 				correct += int((pred == y[idx]).sum())
 				# Add up losses
 				loss += F.nll_loss(out, y[idx], reduction='sum')
-		# Return accuracy
+				#loss += criterion(out, y[idx], reduction='sum')
+		# Return accuracy and loss
 		return correct / len(loader.dataset), loss / len(loader.dataset)
 
 	# Initialize early stopping
