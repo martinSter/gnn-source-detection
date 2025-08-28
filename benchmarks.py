@@ -139,9 +139,22 @@ def mcs_mean_field(X, states_onehot):
     n_sim, n_nodes, _ = X.shape
     # Here we compute the number of training examples per seed node.
     n_per_node = int(n_sim / n_nodes)
-    # With this we sum up the simulation runs per seed node and divide
-    # by number of simulations to get the individual node state prob.
-    out = np.add.reduceat(X, np.arange(0, int(n_sim), n_per_node)) / n_per_node
+    # With this we sum up the simulation runs per seed node to get the counts for all states.
+    out = np.add.reduceat(X, np.arange(0, int(n_sim), n_per_node))
+    # Add-1 smoothing.
+    # This is necessary for small samples as some nodes may never be observed in one
+    # of the states which would lead to a node state probability of 0.
+    out += 1
+    # Subtract the 1 from diagonal of "susceptible" slice.
+    # Why? Cause the source nodes should have zero prob. of being susceptible.
+    out[:,:,0] -= torch.eye(n_nodes)
+    # Here, we get a matrix that contains the updated counts.
+    # This is used to properly normlize to get probabilities.
+    norm = out.sum(dim=2)
+    # Normalization so we get probabilities.
+    out[:,:,0] /= norm
+    out[:,:,1] /= norm
+    out[:,:,2] /= norm
     # This creates a mask to read out the node state prob. of the
     # observed states.
     mask = states_onehot.reshape((1, n_nodes, 3)).expand(n_nodes, n_nodes, 3)
