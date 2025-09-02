@@ -30,10 +30,12 @@ typedef struct GLOBALS {
 	unsigned int nheap, *heap;
 	// OUTBREAK STATS
 	unsigned int s, r0;
-	float t, T;
+	// TIME
+    float t, T;
+    unsigned int samp_T; // this is to define whether T should be sampled or not
 	// FOR RNG
 	uint64_t state;
-	float rexp[0x10000];
+	float rexp[0x10000], rT[0x10000];
 } GLOBALS;
 
 typedef struct NODE {

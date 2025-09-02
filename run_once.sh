@@ -12,6 +12,7 @@ mkdir -p "$LOG_DIR"
 
 # -------- GENERATE SEED --------
 SEED=$(od -An -N8 -tu8 < /dev/urandom | tr -d ' ')
+#SEED=17942923487261980178
 echo "Generated 64-bit seed: $SEED"
 
 # -------- SPECIFIC PARAMETERS --------
@@ -19,21 +20,22 @@ PARAMS='{
   "AGGREGATION": "sum",
   "BATCH_NORMALIZATION": true,
   "BATCH_SIZE": 128,
-  "BETA": 1.4,
-  "DROPOUT_RATE": 0.05,
+  "BETA": 1.3,
+  "DROPOUT_RATE": 0.2,
   "EMBED_DIM_PREPROCESS": 16,
-  "FEATURE_AUGMENTATION": true,
+  "FEATURE_AUGMENTATION": false,
   "HIDDEN_CHANNELS": 64,
-  "LAYERS": 5,
+  "LAYERS": 2,
   "LEARNING_RATE": 0.001,
   "NEPOCHS": 500,
   "NU": 1.0,
   "PATIENCE": 5,
-  "POSTPROCESSING_LAYERS": 1,
-  "PREPROCESSING_LAYERS": 1,
+  "POSTPROCESSING_LAYERS": 0,
+  "PREPROCESSING_LAYERS": 0,
   "SIM_PER_SEED": 2000,
   "SKIP": true,
-  "T": 0.75
+  "T": 0.85,
+  "SAMPLED_T": true
 }'
 
 # Create the log file

@@ -100,7 +100,7 @@ if __name__ == "__main__":
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide
 	# the C code the value beta = 2/0.5 = 4.
 	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
-	out = check_output(['sir/sir', dirname + '/graph.csv', str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(SIM_PER_SEED), str(RANDOM_SEED)])
+	out = check_output(['sir/sir', dirname + '/graph.csv', str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(0), str(SIM_PER_SEED), str(RANDOM_SEED)])
 
 	# Decode the C output
 	a = out.decode().split('\n')
