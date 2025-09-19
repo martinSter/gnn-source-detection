@@ -416,28 +416,16 @@ if __name__ == "__main__":
 	X_sim = torch.load(dirname + "/X.pt")
 	y_sim = torch.load(dirname + "/y.pt")
 
-	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
-	indices = torch.arange(X_sim.shape[0])
-	# Sample the indices for stratified train-valid split.
-	train_indices, valid_indices = train_test_split(indices, test_size=2/10, stratify=y_sim)
+	# To speed up computations of SME, we already transform training data
+	# into a 2D tensor that encodes with (0/1) which nodes are infected and
+	# which are not.
+	X_sim_mask = X_sim.select(2, 0).eq(0).to(torch.int32)
+
+	# Similarly, to speed up the procedure, we compute the rowsums.
+	X_sim_mask_sum = X_sim_mask.sum(dim=1)
 
 	# Possible hyperparamter values a^2.
 	a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)])
-
-	# Empty tensor for results with same dimensions as a_sq.
-	valid_res = torch.zeros_like(a_sq)
-
-	# Loop over validation observations.
-	for valid_idx in valid_indices:
-		# Run SME for validation observation for all possible a^2 values at once.
-		out = soft_margin(X_sim[train_indices,:,:], X_sim[valid_idx,:,:], a_sq)
-		# Get the ranks for each of the a^2 values separately (axis=1).
-		ranks = rankdata((-1.0) * out, method='average', axis=1)
-		# Add the reciprocal rank of true source to the tensor with the results.
-		valid_res.add_(torch.tensor(1.0 / ranks[:,y_sim[valid_idx].item()]))
-
-	# Get the a^2 that yields best reciprocal rank of true source.
-	a_sq_opt = a_sq[torch.argmax(valid_res)]
 
 	# Dictionary to store results in.
 	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
@@ -451,8 +439,7 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
-			# We need to unsqueeze the optimal hyperparameter because soft_margin() expects a row vector.
-			out = soft_margin(X_sim, states_current, a_sq_opt.unsqueeze(0))
+			out = soft_margin(X_sim_mask, X_sim_mask_sum, states_current, a_sq)
 			# Add output to ensemble predictions.
 			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods
@@ -469,11 +456,28 @@ if __name__ == "__main__":
 	# Print results to console.
 	print('============================')
 	print('SOFT MARGIN RESULTS')
-	print(f'Optimal convergence parameter: {torch.sqrt(a_sq_opt).item()}')
 	print_results(res_sme)
 
 	# =========================================================
 	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
+
+	# First store number of training examples and number of nodes.
+	n_sim, n_nodes, _ = X_sim.shape
+
+	# Here we compute the number of training examples per seed node.
+	n_per_node = int(n_sim / n_nodes)
+
+	# Sum up counts per source node.
+	node_state_probs = X_sim.view(n_nodes, n_per_node, n_nodes, 3).sum(dim=1)
+	# Add-1 smoothing.
+	# This is necessary for small samples as some nodes may never be observed in one
+	# of the states which would lead to a node state probability of 0.
+	node_state_probs += 1
+	# Subtract the 1 from diagonal of "susceptible" slice.
+	# Why? Cause the source nodes should have zero prob. of being susceptible.
+	node_state_probs[:, :, 0] -= torch.eye(n_nodes, device=node_state_probs.device)
+	# Normalize along last dimension to get probabilities
+	node_state_probs = node_state_probs / node_state_probs.sum(dim=2, keepdim=True)
 
 	# Dictionary to store results in.
 	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
@@ -487,7 +491,7 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
-			out = mcs_mean_field(X_sim, states_current)
+			out = mcs_mean_field(node_state_probs, states_current)
 			# Add output to ensemble predictions.
 			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods
