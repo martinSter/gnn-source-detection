@@ -39,7 +39,7 @@ typedef struct GLOBALS {
 } GLOBALS;
 
 typedef struct NODE {
-	unsigned int deg, *nb; // degree and network neighbors
+	unsigned int deg, *nb, *weights; // degree, network neighbors, and their weights
 	unsigned int heap;
     unsigned int infby; // to store who a node way infected by (for R0 comp.)
 	float time;

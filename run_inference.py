@@ -29,7 +29,7 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Number of test simulations per source node.
-SIM_PER_SEED = 100
+SIM_PER_SEED = 10
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
 #RANDOM_SEED = 4253219522064423224
@@ -62,7 +62,7 @@ if __name__ == "__main__":
 	edges = np.genfromtxt(dirname + '/graph.csv', delimiter=' ', dtype=np.int64)
 	edges = list(map(tuple, edges))
 
-	# Find the number of nodes based on edgelist
+	# Get number of nodes.
 	n_nodes = p["GRAPH_SIZE"]
 
 	# Create empty graph.
@@ -74,7 +74,7 @@ if __name__ == "__main__":
 	G.add_nodes_from([v for v in range(n_nodes)])
 
 	# Add edges to graph.
-	G.add_edges_from(edges)
+	G.add_edges_from([(e[0], e[1]) for e in edges])
 
 	# Adjacency info in the format that PyG model expects
 	edge_index = from_networkx(G).edge_index

@@ -100,8 +100,15 @@ if __name__ == "__main__":
 	print(f'Average degree: {avg_deg}')
 	print(f'Diameter (LCC): {g_diame}')
 
-	# Write graph to directory
+	# Write graph to directory (where it will be imported from in the C code).
 	nx.write_edgelist(G, dirname + "/graph.csv", data=False)
+
+	# We add the edge weights to CSV as well.
+	# If a graph has no edges, then the weight will be set to 1 by default.
+	with open(dirname + "/graph.csv", "w") as f:
+		for u, v, d in G.edges(data=True):
+			weight = d.get("weight", 1)
+			f.write(f"{u} {v} {weight}\n")
 
 	# Adjacency info and edge weights in the format that PyG model expects
 	if nwk_args["weights"]:

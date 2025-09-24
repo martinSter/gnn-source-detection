@@ -13,12 +13,12 @@ extern GLOBALS g;
 // the node with largest index
 
 void read_data (FILE *fp) {
-	unsigned int i, me, you;
+	unsigned int i, me, you, weight;
 
 	g.n = 0;
 
 	// scan the system size
-	while (2 == fscanf(fp, "%u %u\n", &me, &you)) {
+	while (3 == fscanf(fp, "%u %u %u\n", &me, &you, &weight)) {
 		if (g.n < me) g.n = me;
 		if (g.n < you) g.n = you;
 	}
@@ -30,23 +30,33 @@ void read_data (FILE *fp) {
 	rewind(fp);
 
 	// scan the degrees
-	while (2 == fscanf(fp, "%u %u\n", &me, &you)) {
+	while (3 == fscanf(fp, "%u %u %u\n", &me, &you, &weight)) {
 		n[me].deg++;
 		n[you].deg++;
 	}
 
-	// allocate adjacency lists
+	// allocate adjacency and weight lists
 	for (i = 0; i < g.n; i++) {
 		n[i].nb = malloc(n[i].deg * sizeof(unsigned int));
+        n[i].weights = malloc(n[i].deg * sizeof(unsigned int));
 		n[i].deg = 0;
 	}
 
 	rewind(fp);
 
 	// fill adjacency lists
-	while (2 == fscanf(fp, "%u %u\n", &me, &you)) {
-		n[me].nb[n[me].deg++] = you;
-		n[you].nb[n[you].deg++] = me;
+	while (3 == fscanf(fp, "%u %u %u\n", &me, &you, &weight)) {
+        // Add neighbor for me
+		n[me].nb[n[me].deg] = you;
+        // Add neighbor's weight
+        n[me].weights[n[me].deg] = weight;
+        // Add neighbor for you (this assumes that network is undirected)
+		n[you].nb[n[you].deg] = me;
+        // Add neighbor's weight
+        n[you].weights[n[you].deg] = weight;
+        // Increment degree of me and you
+        n[me].deg++;
+        n[you].deg++;
 	}
 }
 

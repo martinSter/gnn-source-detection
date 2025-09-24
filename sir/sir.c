@@ -42,7 +42,8 @@ void infect (float T) {
 		// check if you has already been infected
         if (n[you].heap != I_OR_R) { // if you is S, you can be infected
             // get the infection time
-			t = now + g.rexp[pcg_16()];
+			t = now + g.rexp[pcg_16()] * (1.0 / n[me].weights[i]);
+            //t = now + g.rexp[pcg_16()];
             // if infection time t is smaller than me's recovery time AND
             // infection time t is smaller than a potential infection time by another neighbor AND
             // infection time t is smaller or equal to the time of inference (T)
@@ -179,7 +180,10 @@ int main (int argc, char *argv[]) {
     printf("Avg. R0: %g\n", ss2);
 
 	// cleaning up
-	for (i = 0; i < g.n; i++) free(n[i].nb);
+	for (i = 0; i < g.n; i++) {
+        free(n[i].nb);
+        free(n[i].weights);
+    }
 	free(n); free(g.heap);
 	 
 	return 0;
