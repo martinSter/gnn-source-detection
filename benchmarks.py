@@ -2,7 +2,6 @@
 # Benchmarks (or baselines) for GNNs
 # --------------------------------------------------------------------------
 
-import EoN
 import torch
 import numpy as np
 import networkx as nx
@@ -73,27 +72,6 @@ def closeness_center(G, infected):
     # Insert the degree values in out.
     out[:,list(cln_centralities.keys())] = torch.FloatTensor(list(cln_centralities.values()))
     # Return out.
-    return out
-
-def iba(G, infected, beta, nu, T, states_onehot):
-    # Initialize a torch tensor with neg. infinity values.
-    # This makes sure that IBA method gives the same output as GNN.
-    out = torch.ones(1, G.number_of_nodes()) * -float('inf')
-    # List of nodes (in ascending order)
-    nlist = list(range(G.number_of_nodes()))
-    # Loop over all nodes (as possible sources)
-    for source in infected:
-        # Array with initial probabilities
-        Y0 = torch.zeros(G.number_of_nodes())
-        # Set probability of source to 1
-        Y0[source] = 1.0
-        # Run IBA
-        _, _, _, _, Ss, Is, Rs = EoN.SIR_individual_based(G, beta, nu, Y0=Y0, nodelist=nlist, tmax=T, return_full_data=True)
-        # Create probability matrix
-        probs = torch.from_numpy(np.stack((Ss[:,-1], Is[:,-1], Rs[:,-1]), axis=1))
-        # Compute log-likelihood for source
-        out[:,source] = probs[states_onehot > 0].log().sum()
-    # Return out
     return out
 
 def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
