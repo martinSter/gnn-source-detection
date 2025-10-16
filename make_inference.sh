@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # -------- CONFIGURATION --------
-PARENT_DIR="Detectability Karate"
+PARENT_DIR="Diverse_Fraternity"
 BASE_PATH="data/$PARENT_DIR"
 
 # -------- RUN INFERENCE --------
