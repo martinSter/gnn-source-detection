@@ -28,6 +28,7 @@ PRE=0
 SIMS=500
 SKIP=true
 T=0.85
+SAMPLED_T=false
 
 # -------- LOOP --------
 
@@ -58,7 +59,8 @@ for R in "${RUNS[@]}"; do
   "PREPROCESSING_LAYERS": $PRE,
   "SIM_PER_SEED": $SIMS,
   "SKIP": $SKIP,
-  "T": $T
+  "T": $T,
+  "SAMPLED_T": $SAMPLED_T
 }
 EOF
     )
@@ -66,7 +68,7 @@ EOF
     echo "🔁 Run $R (FA=$FA)..."
     echo "$PARAMS" > "$LOGFILE.params.json"
 
-    python3 -u run_training.py --nwk "$NWK" --params "$(cat "$LOGFILE.params.json")" --seed "$SEED" 2>&1 | tee "$LOGFILE"
+    python3 -u -m sourcedet.run_training --nwk "$NWK" --params "$(cat "$LOGFILE.params.json")" --seed "$SEED" 2>&1 | tee "$LOGFILE"
   done 
 done
 

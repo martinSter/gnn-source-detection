@@ -17,11 +17,11 @@ from pathlib import Path
 from subprocess import check_output
 from random import getrandbits, choice
 
-from nwk import import_nwk, create_nwk
-from model import GNN
-from evaluate import update, print_results, top_k
-from benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, soft_margin, mcs_mean_field
-from utils import one_hot, log_sum_exp
+from .nwk import import_nwk, create_nwk
+from .model import GNN
+from .evaluate import update, print_results, top_k
+from .benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, soft_margin, mcs_mean_field
+from .utils import one_hot, log_sum_exp
 
 from scipy.sparse.linalg import eigsh
 from torch_geometric.loader import DataLoader

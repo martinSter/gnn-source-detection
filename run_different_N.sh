@@ -28,10 +28,11 @@ POST=0
 PRE=2
 SKIP=true
 T=2.2
+SAMPLED_T=false
 
 # -------- VARIABLE PARAMETER --------
 #SIMSs=(50 500 5000 10000)
-SIMSs=(5000)
+SIMSs=(50)
 
 # -------- LOOP OVER Ts --------
 COUNTER=0
@@ -59,7 +60,8 @@ for SIMS in "${SIMSs[@]}"; do
   "PREPROCESSING_LAYERS": $PRE,
   "SIM_PER_SEED": $SIMS,
   "SKIP": $SKIP,
-  "T": $T
+  "T": $T,
+  "SAMPLED_T": $SAMPLED_T
 }
 EOF
 )
@@ -67,7 +69,7 @@ EOF
   echo "🔁 Run $COUNTER (NSIM=$SIMS)..."
   echo "$PARAMS" > "$LOGFILE.params.json"
 
-  python3 -u run_training.py --nwk "$NWK" --params "$(cat "$LOGFILE.params.json")" --seed "$SEED" 2>&1 | tee "$LOGFILE"
+  python3 -u -m sourcedet.run_training --nwk "$NWK" --params "$(cat "$LOGFILE.params.json")" --seed "$SEED" 2>&1 | tee "$LOGFILE"
 done
 
 # -------- DONE --------

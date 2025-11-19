@@ -16,7 +16,7 @@ for SUBDIR in "$BASE_PATH"/*/; do
     REL_PATH="${SUBDIR#data/}"
 
     echo "🔍 Running inference on: $REL_PATH"
-    python3 run_inference.py "$REL_PATH"
+    python3 -u -m sourcedet.run_inference "$REL_PATH"
   fi
 done
 

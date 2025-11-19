@@ -8,7 +8,7 @@ from random import getrandbits
 # python3 hyperparameter_tuning.py
 
 # Path to your training script and network YAML file
-PYTHON_SCRIPT = "run_training.py"
+PYTHON_SCRIPT = "sourcedet.run_training"
 NWK = "nwk/karate.yaml"
 
 # How many runs?
@@ -43,6 +43,7 @@ def objective(trial):
         "SIM_PER_SEED": 500,
         "SKIP": trial.suggest_categorical("SKIP", [True, False]),
         "T": 0.85, # Karate: 0.85 | Iceland: 0.34 | Dolphin: 2.2 | Fraternity: 3.5
+        "SAMPLED_T": False
     }
 
     # Save params temporarily as JSON
@@ -52,7 +53,7 @@ def objective(trial):
 
         # Call the training script
         result = subprocess.run(
-            ["python3", PYTHON_SCRIPT, "--nwk", NWK, "--params", json.dumps(params), "--seed", str(SEED)],
+            ["python3", "-u", "-m", PYTHON_SCRIPT, "--nwk", NWK, "--params", json.dumps(params), "--seed", str(SEED)],
             capture_output=True,
             text=True
         )

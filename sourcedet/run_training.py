@@ -18,10 +18,10 @@ from pathlib import Path
 from subprocess import check_output
 from random import getrandbits, randint
 
-from nwk import import_nwk, create_nwk
-from model import GNN, ResistanceLoss
-from evaluate import top_k, scoring_rules
-from utils import one_hot, EarlyStopper, plot_train_valid_curves
+from .nwk import import_nwk, create_nwk
+from .model import GNN, ResistanceLoss
+from .evaluate import top_k, scoring_rules
+from .utils import one_hot, EarlyStopper, plot_train_valid_curves
 
 from scipy.sparse.linalg import eigsh
 from sklearn.model_selection import train_test_split

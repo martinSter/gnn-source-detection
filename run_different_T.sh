@@ -28,6 +28,7 @@ POST=0
 PRE=0
 SIMS=500
 SKIP=true
+SAMPLED_T=false
 
 # -------- VARIABLE PARAMETER --------
 #Ts=(0.2125 0.4250 0.6375 0.8500 1.0625 1.2750 1.4875 1.7000 1.9125 2.1250 2.3375 2.5500 2.7625 2.9750 3.1875 3.4000)
@@ -61,7 +62,8 @@ for T in "${Ts[@]}"; do
   "PREPROCESSING_LAYERS": $PRE,
   "SIM_PER_SEED": $SIMS,
   "SKIP": $SKIP,
-  "T": $T
+  "T": $T,
+  "SAMPLED_T": $SAMPLED_T
 }
 EOF
 )
@@ -69,7 +71,7 @@ EOF
   echo "🔁 Run $COUNTER (T=$T)..."
   echo "$PARAMS" > "$LOGFILE.params.json"
 
-  python3 -u run_training.py --nwk "$NWK" --params "$(cat "$LOGFILE.params.json")" --seed "$SEED" 2>&1 | tee "$LOGFILE"
+  python3 -u -m sourcedet.run_training --nwk "$NWK" --params "$(cat "$LOGFILE.params.json")" --seed "$SEED" 2>&1 | tee "$LOGFILE"
 done
 
 # -------- DONE --------

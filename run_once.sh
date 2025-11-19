@@ -47,4 +47,4 @@ echo "$PARAMS"
 
 # Run python script
 # Save output in log file but keep printing to console (with 'tee')
-python3 -u run_training.py --nwk "$NWK" --params "$PARAMS" --seed "$SEED" 2>&1 | tee "$LOGFILE"
+python3 -u -m sourcedet.run_training --nwk "$NWK" --params "$PARAMS" --seed "$SEED" 2>&1 | tee "$LOGFILE"

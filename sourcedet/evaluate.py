@@ -7,8 +7,8 @@ import numpy as np
 import networkx as nx
 import propnetscore.node_selection as ns
 from scipy.stats import rankdata
-from utils import log_sum_exp
-from model import ResistanceLoss
+from .utils import log_sum_exp
+from .model import ResistanceLoss
 from functools import lru_cache
 
 def error_distance(graph, predictions, true_source):
