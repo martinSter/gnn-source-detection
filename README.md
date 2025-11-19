@@ -4,9 +4,8 @@ Our code is a mix of fast C code to simulate epidemic outcomes on static network
 
 You need to set up a virtual environment. Here are the most important commands to create, use, and delete the virtual env. in which the code is run:
 
-* `pip install virtualenv` to install the library.
 * With `pip list` you can see what is already installed.
-* `virtualenv -p python3 .venv` to create the virtual environment.
+* `python3 -m venv .venv` to create the virtual environment.
 * `source .venv/bin/activate` to activate the virtual environment.
 * `deactivate` to stop running the virtual env.
 * `which python` to see which python installation is used.
