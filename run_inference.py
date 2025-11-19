@@ -29,7 +29,7 @@ from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Number of test simulations per source node.
-SIM_PER_SEED = 10
+SIM_PER_SEED = 100
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
 #RANDOM_SEED = 4253219522064423224
@@ -234,8 +234,6 @@ if __name__ == "__main__":
 	print('GNN RESULTS')
 	print_results(res_gnn)
 
-	#sys.exit()
-
 	# =========================================================
 	# RANDOM --------------------------------------------------
 
@@ -264,8 +262,6 @@ if __name__ == "__main__":
 	print('============================')
 	print('RANDOM RESULTS')
 	print_results(res_random, distr=False)
-
-	#sys.exit()
 
 	# =========================================================
 	# JORDAN CENTER -------------------------------------------

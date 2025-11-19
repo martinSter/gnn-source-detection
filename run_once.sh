@@ -32,7 +32,7 @@ PARAMS='{
   "PATIENCE": 5,
   "POSTPROCESSING_LAYERS": 0,
   "PREPROCESSING_LAYERS": 0,
-  "SIM_PER_SEED": 100,
+  "SIM_PER_SEED": 500,
   "SKIP": true,
   "T": 0.85,
   "SAMPLED_T": false

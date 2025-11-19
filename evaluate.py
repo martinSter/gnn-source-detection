@@ -130,11 +130,8 @@ def update(label, graph, predictions, results_dict, resfile, distr=True):
 	if distr:
 		cs = credible_set_size(predictions, level=0.9)
 		sr1 = scoring_rules(graph, predictions, label, method="brier")
-		sr2 = resistance_score(graph, predictions, label)
-		#sr2 = scoring_rules(graph, predictions, label, method="resistance")
-		#sr3 = scoring_rules(graph, predictions, label, method="diffusion", kappa=1)
-		#sr4 = scoring_rules(graph, predictions, label, method="diffusion", kappa=2)
-		#sr5 = scoring_rules(graph, predictions, label, method="diffusion", kappa=3)
+		#sr2 = resistance_score(graph, predictions, label) # This was a temporary fix. Now, the implementation from propnetscore package is fast.
+		sr2 = scoring_rules(graph, predictions, label, method="resistance")
 	# Add results to file
 	if distr:
 		resfile.write("{}, {}, {}, {}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr, cs, sr1, sr2))
@@ -150,10 +147,6 @@ def update(label, graph, predictions, results_dict, resfile, distr=True):
 		results_dict['css'] += cs
 		results_dict['sru1'] += sr1
 		results_dict['sru2'] += sr2
-		#results_dict['sru2'] += sr2
-		#results_dict['sru3'] += sr3
-		#results_dict['sru4'] += sr4
-		#results_dict['sru5'] += sr5
 
 # Function to print results to console.
 def print_results(results_dict, distr=True):
@@ -167,6 +160,3 @@ def print_results(results_dict, distr=True):
 		print(f'Avg. credible set size: {results_dict["css"]:.4f}')
 		print(f'Avg. scoring rule (Brier): {results_dict["sru1"]:.4f}')
 		print(f'Avg. scoring rule (Resistance): {results_dict["sru2"]:.4f}')
-		#print(f'Avg. scoring rule (Diffusion, Kappa = 1): {results_dict["sru3"]:.4f}')
-		#print(f'Avg. scoring rule (Diffusion, Kappa = 2): {results_dict["sru4"]:.4f}')
-		#print(f'Avg. scoring rule (Diffusion, Kappa = 3): {results_dict["sru5"]:.4f}')
