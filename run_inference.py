@@ -54,6 +54,11 @@ if __name__ == "__main__":
 	with open(dirname + "/config.yaml", "r") as fp:
 		p = yaml.safe_load(fp)
 
+	# Select device
+	device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+	print(f"Using device: {device}")
+	torch.backends.cudnn.benchmark = True
+
 	# =========================================================
 	# INPUT GRAPH ---------------------------------------------
 	# =========================================================
@@ -129,6 +134,13 @@ if __name__ == "__main__":
 	torch.save(y, dirname + "/inference/y.pt")
 	torch.save(X, dirname + "/inference/X.pt")
 
+	# Move tensors to GPU (if available)
+	X = X.to(device)
+	y = y.to(device)
+	edge_index = edge_index.to(device)
+	if weights is not None:
+		weights = weights.to(device)
+
 	# =========================================================
 	# FEATURE AUGMENTATION ------------------------------------
 	# =========================================================
@@ -178,7 +190,7 @@ if __name__ == "__main__":
 		dropout_rate=p["DROPOUT_RATE"],
 		batch_norm=p["BATCH_NORMALIZATION"],
 		skip=p["SKIP"]
-	)
+	).to(device)
 
 	# Load trained model weights from file.
 	model.load_state_dict(torch.load(dirname + '/model_weights.pth', weights_only=True))
@@ -214,17 +226,20 @@ if __name__ == "__main__":
 				states_current = torch.cat((states_current, torch.tensor(features)), dim=1)
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
+			# Move to device (GPU or CPU)
+			states_current = states_current.to(device)
+			batch = torch.zeros(n_nodes, dtype=torch.int64).to(device)
 			# Forward pass to compute model predictions.
-			out = model(states_current, edge_index, weights, torch.zeros(n_nodes, dtype=torch.int64))
+			out = model(states_current, edge_index, weights, batch)
 			# Add output to ensemble predictions.
-			ensemble[idx,:] += log_sum_exp(out.detach().clone())[0]
+			ensemble[idx,:] += log_sum_exp(out.detach().clone().cpu())[0]
 			# Output the (log-softmax) probability distribution
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
 			# are not considered as sources.
 			#out[:,susceptible] = -float('inf')
 			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_gnn, resfile)
+			update(y[idx], G, out.cpu(), res_gnn, resfile)
 
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_gnn = {key: value/n for key, value in res_gnn.items()}
@@ -435,7 +450,7 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
-			out = soft_margin(X_sim_mask, X_sim_mask_sum, states_current, a_sq)
+			out = soft_margin(X_sim_mask, X_sim_mask_sum, states_current.to('cpu'), a_sq)
 			# Add output to ensemble predictions.
 			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods
@@ -487,7 +502,7 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
-			out = mcs_mean_field(node_state_probs, states_current)
+			out = mcs_mean_field(node_state_probs, states_current.to('cpu'))
 			# Add output to ensemble predictions.
 			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods

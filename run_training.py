@@ -70,6 +70,11 @@ if __name__ == "__main__":
 	dirname = 'data/results_' + str(int(time.time())) + str(randint(1000, 9999))
 	os.makedirs(dirname)
 
+	# Select device
+	device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+	print(f'Using device: {device}')
+	torch.backends.cudnn.benchmark = True
+
 	# =========================================================
 	# INPUT GRAPH ---------------------------------------------
 	# =========================================================
@@ -206,6 +211,13 @@ if __name__ == "__main__":
 	train_loader = DataLoader(train_indices, batch_size=args.params["BATCH_SIZE"], shuffle=True)
 	valid_loader = DataLoader(valid_indices, batch_size=args.params["BATCH_SIZE"], shuffle=False)
 
+	# Move tensors to GPU (if available)
+	X = X.to(device)
+	y = y.to(device)
+	edge_index = edge_index.to(device)
+	if weights is not None:
+		weights = weights.to(device)
+
 	# =========================================================
 	# TRAINING ------------------------------------------------
 	# =========================================================
@@ -227,7 +239,7 @@ if __name__ == "__main__":
 		dropout_rate=args.params["DROPOUT_RATE"],
 		batch_norm=args.params["BATCH_NORMALIZATION"],
 		skip=args.params["SKIP"]
-	)
+	).to(device)
 
 	# Print model to console
 	print('============================')
@@ -263,6 +275,12 @@ if __name__ == "__main__":
 				batched_weights = None
 			# Batch vector assigning each node to specific training example
 			batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
+			# Move to device (GPU or CPU)
+			x = x.to(device)
+			batch = batch.to(device)
+			batched_edge_index = batched_edge_index.to(device)
+			if batched_weights is not None:
+				batched_weights = batched_weights.to(device)
 			# Clear gradients
 			optimizer.zero_grad()
 			# Perform a single forward pass
@@ -304,6 +322,12 @@ if __name__ == "__main__":
 					batched_weights = None
 				# Batch vector assigning each node to specific training example
 				batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
+				# Move to device (GPU or CPU)
+				x = x.to(device)
+				batch = batch.to(device)
+				batched_edge_index = batched_edge_index.to(device)
+				if batched_weights is not None:
+					batched_weights = batched_weights.to(device)
 				# Forward pass to compute model predictions
 				out = model(x, batched_edge_index, batched_weights, batch)
 				# Get the output class with highest probability
@@ -314,7 +338,7 @@ if __name__ == "__main__":
 				loss += F.nll_loss(out, y[idx], reduction='sum')
 				#loss += criterion(out, y[idx], reduction='sum')
 		# Return accuracy and loss
-		return correct / len(loader.dataset), loss / len(loader.dataset)
+		return (float(correct) / len(loader.dataset), float(loss.detach().cpu().item()) / len(loader.dataset))
 
 	# Initialize early stopping
 	early_stopper = EarlyStopper(patience=args.params["PATIENCE"], min_delta=0)
