@@ -1,6 +1,5 @@
 documentation.txt
 data/*
-nwk/*
 run_logs/*
 .venv/
 __pycache__/
