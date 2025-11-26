@@ -207,7 +207,7 @@ if __name__ == "__main__":
 
 	# Move X and y to device.
 	X = X.to(device)
-    y = y.to(device)
+	y = y.to(device)
 
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
