@@ -212,6 +212,9 @@ if __name__ == "__main__":
 	# =========================================================
 	# GNN -----------------------------------------------------
 
+	# Measure start time.
+	start_time = time.perf_counter()
+
 	# Dictionary to store results in.
 	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
@@ -241,6 +244,13 @@ if __name__ == "__main__":
 			# Update evaluation measures in dict.
 			update(y[idx], G, out.cpu(), res_gnn, resfile)
 
+	# How much time has elapsed?
+	elapsed = time.perf_counter() - start_time
+
+	# Write to file.
+	with open(f"{dirname}/inference/times.txt", "w") as f:
+		f.write(f"Average (GNN): {elapsed / n}\n")
+
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_gnn = {key: value/n for key, value in res_gnn.items()}
 
@@ -248,6 +258,7 @@ if __name__ == "__main__":
 	print('============================')
 	print('GNN RESULTS')
 	print_results(res_gnn)
+	print(f"Average time per inference run: {elapsed / n:.6f} seconds")
 
 	# =========================================================
 	# RANDOM --------------------------------------------------
@@ -427,6 +438,9 @@ if __name__ == "__main__":
 	X_sim = torch.load(dirname + "/X.pt")
 	y_sim = torch.load(dirname + "/y.pt")
 
+	# Measure start time.
+	start_time = time.perf_counter()
+
 	# To speed up computations of SME, we already transform training data
 	# into a 2D tensor that encodes with (0/1) which nodes are infected and
 	# which are not.
@@ -461,6 +475,13 @@ if __name__ == "__main__":
 			# Update evaluation measures in dict.
 			update(y[idx], G, out, res_sme, resfile)
 
+	# How much time has elapsed?
+	elapsed = time.perf_counter() - start_time
+
+	# Write to file.
+	with open(f"{dirname}/inference/times.txt", "a") as f:
+		f.write(f"Average (SME): {elapsed / n}\n")
+
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_sme = {key: value/n for key, value in res_sme.items()}
 
@@ -468,9 +489,13 @@ if __name__ == "__main__":
 	print('============================')
 	print('SOFT MARGIN RESULTS')
 	print_results(res_sme)
+	print(f"Average time per inference run: {elapsed / n:.6f} seconds")
 
 	# =========================================================
 	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
+
+	# Measure start time.
+	start_time = time.perf_counter()
 
 	# First store number of training examples and number of nodes.
 	n_sim, n_nodes, _ = X_sim.shape
@@ -513,6 +538,13 @@ if __name__ == "__main__":
 			# Update evaluation measures in dict.
 			update(y[idx], G, out, res_mcs, resfile)
 
+	# How much time has elapsed?
+	elapsed = time.perf_counter() - start_time
+
+	# Write to file.
+	with open(f"{dirname}/inference/times.txt", "a") as f:
+		f.write(f"Average (MCMF): {elapsed / n}\n")
+
 	# Divide all values in results dict by size of test dataset (= averaging).
 	res_mcs = {key: value/n for key, value in res_mcs.items()}
 
@@ -520,6 +552,7 @@ if __name__ == "__main__":
 	print('============================')
 	print('MCS MEAN-FIELD RESULTS')
 	print_results(res_mcs)
+	print(f"Average time per inference run: {elapsed / n:.6f} seconds")
 
 	# =========================================================
 	# ENSEMBLE ------------------------------------------------

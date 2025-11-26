@@ -116,6 +116,9 @@ if __name__ == "__main__":
 	# TRAINING DATA -------------------------------------------
 	# =========================================================
 
+	# Measure start time.
+	start_time = time.perf_counter()
+
 	# Simulate outbreaks (call to C code in /sir):
 	# This simulates a continuous-time SIR model with exponentially distributed
 	# times until infection (per link) and exponentially distributed time until
@@ -125,6 +128,16 @@ if __name__ == "__main__":
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
 	# the C code the value beta = 2/0.5 = 4.
 	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["T"] / args.params["NU"]), str(int(args.params["SAMPLED_T"])), str(args.params["SIM_PER_SEED"]), args.seed])
+
+	# How much time has elapsed?
+	elapsed = time.perf_counter() - start_time
+
+	# Print to console
+	print(f"Average time per sim.: {elapsed / (n_nodes * args.params["SIM_PER_SEED"]):.6f} seconds")
+
+	# Write to file.
+	with open(f"{dirname}/times.txt", "w") as f:
+		f.write(f"Average: {elapsed / (n_nodes * args.params["SIM_PER_SEED"])}\n")
 
 	# Decode the C output
 	a = out.decode().split('\n')
@@ -258,8 +271,12 @@ if __name__ == "__main__":
 	def train(loader, weights, augment_feat=None):
 		# Turn-on training mode
 		model.train()
+		# Empty list to store times
+		batch_times = []
 		# Iterate over the training batches
 		for idx in loader:
+			# Measure start time.
+			start_time = time.perf_counter()
 			# Get batch indices and add them to device.
 			idx = idx.to(device, non_blocking=True)
 			# Get the batch size (for the last one it may be smaller than what we set).
@@ -298,6 +315,10 @@ if __name__ == "__main__":
 			loss.backward()
 			# Gradient descent step
 			optimizer.step()
+			# Store time it took for current batch.
+			batch_times.append(time.perf_counter() - start_time)
+		# Return the batch times
+		return batch_times
 
 	# Test function
 	def test(loader, weights, augment_feat=None):
@@ -355,12 +376,15 @@ if __name__ == "__main__":
 	# TRAINING LOOP -------------------------------------------
 	# =========================================================
 
-	# Initialize early stopping
+	# Initialize early stopping.
 	early_stopper = EarlyStopper(patience=args.params["PATIENCE"], min_delta=0)
 
-	# Emtpy lists for results
+	# Emtpy lists for results.
 	list_train_res = []
 	list_valid_res = []
+
+	# Empty list to store batch times.
+	all_batch_times = []
 
 	# Initialize two variables so we can restore model with best validation loss.
 	best_valid_loss = float('inf')
@@ -373,16 +397,18 @@ if __name__ == "__main__":
 		# Train depending on whether features are augmented or not.
 		if args.params["FEATURE_AUGMENTATION"]:
 			# Train model
-			train(train_loader, weights, features)
+			batch_times = train(train_loader, weights, features)
 			# Compute accuracy on train and test
 			train_res = test(train_loader, weights, features)
 			valid_res = test(valid_loader, weights, features)
 		else:
 			# Train model
-			train(train_loader, weights)
+			batch_times = train(train_loader, weights)
 			# Compute accuracy on train and test
 			train_res = test(train_loader, weights)
 			valid_res = test(valid_loader, weights)
+		# Store batch times in list.
+		all_batch_times.extend(batch_times)
 		# Append results to lists for plotting
 		list_train_res.append(train_res)
 		list_valid_res.append(valid_res)
@@ -405,3 +431,11 @@ if __name__ == "__main__":
 
 	# Print message to console
 	print(f'Saving model that yielded validation loss of {best_valid_loss:.4f}.')
+
+	# Compute time statistics.
+	avg_batch_time, sem_batch_time = np.mean(all_batch_times), np.std(all_batch_times) / np.sqrt(len(all_batch_times))
+	print(f"Average batch time: {avg_batch_time:.6f} seconds (SEM: {sem_batch_time: .6f})")
+
+	# Write to file.
+	with open(f"{dirname}/times.txt", "a") as f:
+		f.write(f"Average: {avg_batch_time}, SEM: {sem_batch_time}\n")
