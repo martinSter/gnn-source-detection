@@ -166,8 +166,11 @@ if __name__ == "__main__":
 	bc = nx.betweenness_centrality(G)
 	cc = nx.closeness_centrality(G)
 
+	# Compute local clustering coefficients
+	lc = nx.clustering(G)
+
 	# Organize new features in nested list
-	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
+	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)], [lc[n] for n in sorted(G.nodes)]]
 
 	# Add eigenvectors to features list
 	#features.extend(eigenvectors.T.tolist())
