@@ -205,8 +205,9 @@ if __name__ == "__main__":
 	train_loader = DataLoader(train_indices, batch_size=args.params["BATCH_SIZE"], shuffle=True, pin_memory=True, num_workers=4)
 	valid_loader = DataLoader(valid_indices, batch_size=args.params["BATCH_SIZE"], shuffle=False, pin_memory=True, num_workers=4)
 
-	# Move X to device.
+	# Move X and y to device.
 	X = X.to(device)
+    y = y.to(device)
 
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
