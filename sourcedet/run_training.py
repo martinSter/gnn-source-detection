@@ -26,7 +26,7 @@ from .utils import one_hot, EarlyStopper, plot_train_valid_curves
 from scipy.sparse.linalg import eigsh
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import brier_score_loss
-from torch_geometric.loader import DataLoader
+from torch.utils.data import DataLoader
 from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
@@ -36,28 +36,11 @@ if __name__ == "__main__":
 	parser = argparse.ArgumentParser()
 
 	# First argument: network config file
-	parser.add_argument(
-		'--nwk',
-		type=str,
-		required=True,
-		help='config file'
-	)
-
+	parser.add_argument('--nwk', type=str, required=True, help='config file')
 	# Second argument: JSON dict with parameters (both GNN architecture and epidemic)
-	parser.add_argument(
-		'--params',
-		type=json.loads,
-		required=True,
-		help='input parameters'
-	)
-
+	parser.add_argument('--params', type=json.loads, required=True, help='input parameters')
 	# Third argument: seed to reproduce same training data for given epi. parameters/network
-	parser.add_argument(
-		'--seed',
-		type=str,
-		required=True,
-		help='seed'
-	)
+	parser.add_argument('--seed', type=str,	required=True, help='seed')
 
 	# Parse the arguments
 	args = parser.parse_args()
@@ -124,6 +107,10 @@ if __name__ == "__main__":
 	else:
 		# If there are no edge weights, we set them to None
 		edge_index, weights = from_networkx(G).edge_index, None
+
+	# Here we store the second dimension of edge_index
+	# (which is twice the number of edges)
+	E = edge_index.size(1)
 
 	# =========================================================
 	# TRAINING DATA -------------------------------------------
@@ -197,9 +184,13 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
-	indices = torch.arange(n_nodes * args.params["SIM_PER_SEED"])
+	indices = np.arange(n_nodes * args.params["SIM_PER_SEED"], dtype=np.int64)
 	# Sample the indices for stratified train-valid-test split.
-	train_indices, valid_indices = train_test_split(indices, test_size=3/10, stratify=y, random_state=42)
+	train_indices, valid_indices = train_test_split(indices, test_size=3/10, stratify=y.numpy(), random_state=42)
+
+	# Transform to torch format.
+	train_indices = torch.from_numpy(train_indices).long()
+	valid_indices = torch.from_numpy(valid_indices).long()
 
 	print('============================')
 	print(f'Training examples: {len(train_indices)}')
@@ -208,18 +199,14 @@ if __name__ == "__main__":
 	# Create the mini-batches
 	# Why do we create mini-batches for validation set too?
 	# Because we can then use the test() function for both the training and the validation set.
-	train_loader = DataLoader(train_indices, batch_size=args.params["BATCH_SIZE"], shuffle=True)
-	valid_loader = DataLoader(valid_indices, batch_size=args.params["BATCH_SIZE"], shuffle=False)
+	train_loader = DataLoader(train_indices, batch_size=args.params["BATCH_SIZE"], shuffle=True, pin_memory=True, num_workers=4)
+	valid_loader = DataLoader(valid_indices, batch_size=args.params["BATCH_SIZE"], shuffle=False, pin_memory=True, num_workers=4)
 
-	# Move tensors to GPU (if available)
+	# Move X to device.
 	X = X.to(device)
-	y = y.to(device)
-	edge_index = edge_index.to(device)
-	if weights is not None:
-		weights = weights.to(device)
 
 	# =========================================================
-	# TRAINING ------------------------------------------------
+	# MODEL SETUP ---------------------------------------------
 	# =========================================================
 
 	# Conditionally set the number of input features
@@ -251,34 +238,49 @@ if __name__ == "__main__":
 	# Setup custom loss
 	#criterion = ResistanceLoss(torch.from_numpy(nx.to_numpy_array(G, weight=None)))
 
+	# Function to efficiently make a edge_index object that represents B x graph.
+	def make_batched_edge_index(B):
+		# Offsets = [0, n_nodes, 2*n_nodes, ..., (B-1)*n_nodes]
+		offsets = torch.arange(B, dtype=torch.long, device=edge_index.device) * n_nodes
+		offsets = offsets.repeat_interleave(E)
+		be = edge_index.repeat(1, B) + offsets.unsqueeze(0)
+		return be.to(device, non_blocking=True)
+
+	# =========================================================
+	# TRAINING FUNCTIONS --------------------------------------
+	# =========================================================
+
 	# Training function
 	def train(loader, weights, augment_feat=None):
 		# Turn-on training mode
 		model.train()
 		# Iterate over the training batches
 		for idx in loader:
-			# Batched edge_index (in order to mini-batch)
-			batched_edge_index = torch.cat([edge_index + n_nodes * i for i in range(len(idx))], dim=1)
-			# Stack node feature matrices along the first dimension
-			x = X[idx].reshape((len(idx) * n_nodes, 3))
+			# Get batch indices and add them to device.
+			idx = idx.to(device, non_blocking=True)
+			# Get the batch size (for the last one it may be smaller than what we set).
+			B = idx.size(0)
+			# Batched edge_index.
+			batched_edge_index = make_batched_edge_index(B)
+			# Stack node feature matrices along the first dimension.
+			x = X[idx].reshape(B * n_nodes, 3)
 			# Feature augmentation if they have been provided
 			if augment_feat is not None:
-				# Replicate the features according to batch size (len(idx)).
-				new_feat = torch.tensor(augment_feat * len(idx))
+				# Replicate the features according to batch size (B).
+				new_feat = torch.tensor(augment_feat * B)
 				# Add features as new columns
 				x = torch.cat((x, new_feat), dim=1)
+			# Add x to device.
+			x = x.to(device, non_blocking=True)
 			# Batched edge weights
 			if weights is not None:
-				batched_weights = torch.cat([weights] * len(idx))
+				batched_weights = torch.cat([weights] * B)
 			# If no edge weights are used, we set them to None
 			else:
 				batched_weights = None
-			# Batch vector assigning each node to specific training example
-			batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
-			# Move to device (GPU or CPU)
-			x = x.to(device)
-			batch = batch.to(device)
-			batched_edge_index = batched_edge_index.to(device)
+			# Batch vector assigning each node to specific training example, add to device.
+			batch = torch.arange(B, dtype=torch.long).repeat_interleave(n_nodes).to(device)
+			# Add weights to device if they exist.
 			if batched_weights is not None:
 				batched_weights = batched_weights.to(device)
 			# Clear gradients
@@ -304,28 +306,31 @@ if __name__ == "__main__":
 		with torch.no_grad():
 			# Iterate over batches
 			for idx in loader:
-				# Batched edge_index (in order to mini-batch)
-				batched_edge_index = torch.cat([edge_index + n_nodes * i for i in range(len(idx))], dim=1)
-				# Stack node feature matrices along the first dimension
-				x = X[idx].reshape((len(idx) * n_nodes, 3))
-				# Feature augmentation if they have been provided
+				# Get batch indices and add them to device.
+				idx = idx.to(device, non_blocking=True)
+				# Get the batch size (for the last one it may be smaller than what we set).
+				B = idx.size(0)
+				# Batched edge_index.
+				batched_edge_index = make_batched_edge_index(B)
+				# Stack node feature matrices along the first dimension.
+				x = X[idx].reshape(B * n_nodes, 3)
+                		# Feature augmentation if they have been provided
 				if augment_feat is not None:
-					# Replicate the features according to batch size (len(idx)).
-					new_feat = torch.tensor(augment_feat * len(idx))
+					# Replicate the features according to batch size (B).
+					new_feat = torch.tensor(augment_feat * B)
 					# Add features as new columns
 					x = torch.cat((x, new_feat), dim=1)
+				# Add x to device.
+				x = x.to(device, non_blocking=True)
 				# Batched edge weights
 				if weights is not None:
-					batched_weights = torch.cat([weights] * len(idx))
+					batched_weights = torch.cat([weights] * B)
 				# If no edge weights are used, we set them to None
 				else:
 					batched_weights = None
-				# Batch vector assigning each node to specific training example
-				batch = torch.repeat_interleave(torch.arange(len(idx)), n_nodes)
-				# Move to device (GPU or CPU)
-				x = x.to(device)
-				batch = batch.to(device)
-				batched_edge_index = batched_edge_index.to(device)
+				# Batch vector assigning each node to specific training example, add to device.
+				batch = torch.arange(B, dtype=torch.long).repeat_interleave(n_nodes).to(device)
+				# Add weights to device if they exist.
 				if batched_weights is not None:
 					batched_weights = batched_weights.to(device)
 				# Forward pass to compute model predictions
@@ -333,12 +338,18 @@ if __name__ == "__main__":
 				# Get the output class with highest probability
 				pred = out.argmax(dim=1)
 				# Add number of correct predictions in current batch to 'correct'
-				correct += int((pred == y[idx]).sum())
+				correct += (pred == y[idx]).sum().item()
 				# Add up losses
-				loss += F.nll_loss(out, y[idx], reduction='sum')
+				loss += F.nll_loss(out, y[idx], reduction='sum').item()
 				#loss += criterion(out, y[idx], reduction='sum')
+		# Size of validation set.
+		Nvalid = len(loader.dataset)
 		# Return accuracy and loss
-		return (float(correct) / len(loader.dataset), float(loss.detach().cpu().item()) / len(loader.dataset))
+		return (float(correct) / Nvalid, float(loss) / Nvalid)
+
+	# =========================================================
+	# TRAINING LOOP -------------------------------------------
+	# =========================================================
 
 	# Initialize early stopping
 	early_stopper = EarlyStopper(patience=args.params["PATIENCE"], min_delta=0)

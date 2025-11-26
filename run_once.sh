@@ -4,7 +4,7 @@
 
 # -------- GENERAL CONFIGURATION --------
 # Network config file
-NWK="nwk/workplace.yaml"
+NWK="nwk/karate.yaml"
 # Name of directory for log files
 LOG_DIR="run_logs"
 # Make the directory for log files
@@ -20,7 +20,7 @@ PARAMS='{
   "AGGREGATION": "sum",
   "BATCH_NORMALIZATION": true,
   "BATCH_SIZE": 128,
-  "BETA": 0.165,
+  "BETA": 1.3,
   "DROPOUT_RATE": 0.2,
   "EMBED_DIM_PREPROCESS": 16,
   "FEATURE_AUGMENTATION": false,
@@ -32,9 +32,9 @@ PARAMS='{
   "PATIENCE": 5,
   "POSTPROCESSING_LAYERS": 0,
   "PREPROCESSING_LAYERS": 0,
-  "SIM_PER_SEED": 500,
+  "SIM_PER_SEED": 100,
   "SKIP": true,
-  "T": 3.5,
+  "T": 0.85,
   "SAMPLED_T": false
 }'
 
