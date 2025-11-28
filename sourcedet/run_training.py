@@ -1,7 +1,3 @@
-# -------------------------------------------------------------
-# Wrapper for GNN-based source detection
-# -------------------------------------------------------------
-
 # Import libraries
 import os
 import sys
@@ -30,9 +26,13 @@ from torch.utils.data import DataLoader
 from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
+# =========================================================
+# TRAINING ROUTINE ----------------------------------------
+# =========================================================
+
 if __name__ == "__main__":
 
-	# Setup argument parser
+	# Setup argument parser.
 	parser = argparse.ArgumentParser()
 
 	# First argument: network config file
@@ -42,36 +42,39 @@ if __name__ == "__main__":
 	# Third argument: seed to reproduce same training data for given epi. parameters/network
 	parser.add_argument('--seed', type=str,	required=True, help='seed')
 
-	# Parse the arguments
+	# Parse the arguments.
 	args = parser.parse_args()
 
-	# Load graph config info from YAML file
+	# Load graph config info from YAML file.
+	# This seems like a bit overkill but was initially
+	# created to account for synthetic graphs (ER, etc.).
 	with open(args.nwk, "r") as fp:
 		nwk_args = yaml.safe_load(fp)
 
-	# Create a subdirectory for results and network file based on Linux timestamp
+	# Create a subdirectory for results and network file based on Linux timestamp.
 	dirname = 'data/results_' + str(int(time.time())) + str(randint(1000, 9999))
 	os.makedirs(dirname)
 
-	# Select device
+	# Select device.
 	device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 	print(f'Using device: {device}')
+	# Allows inbuilt cudnn auto-tuner to find best config for hardware.
 	torch.backends.cudnn.benchmark = True
 
 	# =========================================================
 	# INPUT GRAPH ---------------------------------------------
 	# =========================================================
 
-	# Create network or load empirical network
+	# Create network or load empirical network.
 	G = create_nwk(nwk_args)
 
-	# Compute graph statistics
-	n_nodes = G.number_of_nodes()
-	n_edges = G.number_of_edges()
+	# Compute graph statistics.
+	n_nodes, n_edges = G.number_of_nodes(), G.number_of_edges()
 	avg_deg = np.mean([v for k, v in G.degree()])
 	g_diame = nx.diameter(G.subgraph(max(nx.connected_components(G), key=len)).copy())
 
-	# Add to dict with parameters
+	# Add to dict with parameters.
+	# This helps inference routine know what to do.
 	args.params["GRAPH"] = nwk_args["graph"]
 	args.params["EDGE_WEIGHTS"] = nwk_args["weights"]
 	args.params["GRAPH_SIZE"] = n_nodes
@@ -81,24 +84,21 @@ if __name__ == "__main__":
 	with open(dirname + '/config.yaml', 'w') as outfile:
 		yaml.dump(args.params, outfile)
 
-	# Print stats to console
+	# Print stats to console.
 	print('============================')
 	print(f'Number of nodes: {n_nodes}')
 	print(f'Number of edges: {n_edges}')
 	print(f'Average degree: {avg_deg}')
 	print(f'Diameter (LCC): {g_diame}')
 
-	# Write graph to directory (where it will be imported from in the C code).
-	nx.write_edgelist(G, dirname + "/graph.csv", data=False)
-
 	# We add the edge weights to CSV as well.
-	# If a graph has no edges, then the weight will be set to 1 by default.
+	# If a graph has no weights, then the weight will be set to 1 by default.
 	with open(dirname + "/graph.csv", "w") as f:
 		for u, v, d in G.edges(data=True):
 			weight = d.get("weight", 1)
 			f.write(f"{u} {v} {weight}\n")
 
-	# Adjacency info and edge weights in the format that PyG model expects
+	# Transform adjacency info and edge weights into the format that PyG model expects.
 	if nwk_args["weights"]:
 		edge_index, weights, _ = from_networkx(G, group_edge_attrs="all")
 		edge_index, weights = edge_index[1], weights[1]
@@ -109,7 +109,8 @@ if __name__ == "__main__":
 		edge_index, weights = from_networkx(G).edge_index, None
 
 	# Here we store the second dimension of edge_index
-	# (which is twice the number of edges)
+	# (which is twice the number of edges). This is used
+	# below to create the batched_edge_index tensor efficiently.
 	E = edge_index.size(1)
 
 	# =========================================================
@@ -127,43 +128,44 @@ if __name__ == "__main__":
 	# just provide a modified beta (beta = intended beta / nu) and T 
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
 	# the C code the value beta = 2/0.5 = 4.
-	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["T"] / args.params["NU"]), str(int(args.params["SAMPLED_T"])), str(args.params["SIM_PER_SEED"]), args.seed])
+	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["T"] / args.params["NU"]), str(int(args.params["SAMPLED_T"])), str(args.params["SIM_PER_SEED"]), args.seed, dirname])
 
 	# How much time has elapsed?
 	elapsed = time.perf_counter() - start_time
 
-	# Print to console
+	# Print to console.
 	print(f"Average time per sim.: {elapsed / (n_nodes * args.params["SIM_PER_SEED"]):.6f} seconds")
 
-	# Write to file.
+	# Write time stats to file.
 	with open(f"{dirname}/times.txt", "w") as f:
 		f.write(f"Average: {elapsed / (n_nodes * args.params["SIM_PER_SEED"])}\n")
 
-	# Decode the C output
+	# Decode the C output (it's now only the avg. outbreaks size and R0).
 	a = out.decode().split('\n')
 
 	# Print avg. outbreak size and R0 to console.
-	# The average outbreak size is given in the third to last list element.
-	# The average R0 is given in the second to last list element.
+	# The average outbreak size is given in the first list element.
+	# The average R0 is given in the second list element.
 	# The last list element is always an empty string ('').
 	print('============================')
-	print(a[len(a)-3])
-	print(a[len(a)-2])
+	print(a[0])
+	print(a[1])
 
-	# Truth values (sources)
-	# For the sources, we only want every other element starting with the first one ([::2])
-	y = torch.tensor(list(map(int, a[:len(a)-3][::2])), dtype=torch.int64)
+	# Load the binary files with states and labels.
+	X = np.fromfile(dirname + "/states.bin", dtype=np.int8).reshape(args.params["SIM_PER_SEED"] * n_nodes, n_nodes)
+	y = np.fromfile(dirname + "/labels.bin", dtype=np.int32)
 
-	# Node feature tensor
-	# For the states, we only want every other element starting with the second ([1::2])
-	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
+	# Convert states to a torch tensor.
+	X = torch.from_numpy(X).long()
+
+	# One-hot encode node states.
+	X = torch.nn.functional.one_hot(X, num_classes=3).float()
+
+	# Truth values (sources) in torch format.
+	y = torch.from_numpy(y).long()
 
 	# Count number of simulation runs with only one infected node
-	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
-
-	# Store simulation results in pytorch format
-	torch.save(y, dirname + "/y.pt")
-	torch.save(X, dirname + "/X.pt")
+	print(f'Number of sim. with only one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
 
 	# =========================================================
 	# FEATURE AUGMENTATION ------------------------------------
@@ -422,6 +424,8 @@ if __name__ == "__main__":
 		# Checky if we stop training early
 		if early_stopper.early_stop(valid_res[1]):
 			break
+
+	print('============================')
 
 	# Plot training curves
 	plot_train_valid_curves(list_train_res, list_valid_res, dirname)

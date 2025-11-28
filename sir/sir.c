@@ -66,7 +66,7 @@ void infect (float T) {
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 // this routine runs one SIR outbreak from a random seed node
 
-void sir (unsigned int source, float T) {
+void sir (unsigned int source, float T, int8_t* states) {
 	unsigned int i;
 	
 	g.t = 0.0;
@@ -91,26 +91,22 @@ void sir (unsigned int source, float T) {
     
     // compute R0 of current run
     for (i = 0; i < g.n; i++) if (n[i].infby == source) g.r0++; 
-    
-    // print source node
-    printf("%d\n", source);
-    
-    // print states
-    for (i = 0; i < g.n; i++) {
-        // if not I or R, then print state S (susceptible)
+	
+	// get node states
+	for (i = 0; i < g.n; i++) {
+        // if not I or R, then print state 0 (susceptible)
         if(n[i].heap != I_OR_R) {
-            printf("0");
+            states[i] = 0;
         } else {
-            // if I or R and recovery before T, then print state R (recovered)
+            // if I or R and recovery before T, then print state 2 (recovered)
             if (n[i].time <= T) {
-                printf("2");
-            } else {
-                printf("1");
+                states[i] = 2;
+            // else, it must be state 1 (infected)
+			} else {
+                states[i] = 1;
             }
         } 
     }
-    
-    printf("\n");
     
 }
 
@@ -119,14 +115,14 @@ void sir (unsigned int source, float T) {
 
 int main (int argc, char *argv[]) {
     
-	unsigned int i, j, sim_per_seed;
+	unsigned int i, j, sim_per_seed, counter = 0;
     double ss1 = 0.0, ss2 = 0.0; //ss1 is used for avg. outbreak size and ss2 is used for avg. R0
 	// double st1 = 0.0, st2 = 0.0, ss1 = 0.0, ss2 = 0.0; // for averages
 	FILE *fp;
 	
 	// just a help message
-	if (argc != 7) {
-		fprintf(stderr, "usage: ./sir [nwk file] [beta] [T] [samp_T] [sim_per_seed] [seed]\n");
+	if (argc != 8) {
+		fprintf(stderr, "usage: ./sir [nwk file] [beta] [T] [samp_T] [sim_per_seed] [seed] [path]\n");
 		return 1;
 	}
 
@@ -158,18 +154,40 @@ int main (int argc, char *argv[]) {
         // this creates random samples of T, the upper bound is 4 * g.T
         g.rT[i] = 4 * g.T * ((i + 1.0) / 0x10000);
     }
+	
+	// arrays in which we store states of nodes	and labels
+	int8_t* states = malloc(g.n * sizeof(int8_t));
+	unsigned int* labels = malloc(g.n * sim_per_seed * sizeof(unsigned int));
+	
+	// initialize string for filename
+	char fname1[100];
+	snprintf(fname1, sizeof(fname1), "%s%s", argv[7], "/states.bin");
+	
+	// open output files
+	FILE *fS = fopen(fname1, "wb");
 
 	// run the simulations and summing for averages
 	for (i = 0; i < g.n; i++) {
         for (j = 0; j < sim_per_seed; j++) {
             // start SIR process from source i
             // depending on g.samp_T we sample the observation time or we simply set it to g.T
-            if (g.samp_T == 1) sir(i, g.rT[pcg_16()]); else sir(i, g.T);
-            //sir(i, g.T);
+            if (g.samp_T == 1) sir(i, g.rT[pcg_16()], states); else sir(i, g.T, states);
+			// write states of current run to file
+			fwrite(states, sizeof(int8_t), g.n, fS);
+			// add true source to labels array and increment counter
+			labels[counter++] = i;
+            // store R0 and outbreak size
             ss1 += (double) g.s;
             ss2 += (double) g.r0;
         }
 	}
+	
+	// close output files
+    fclose(fS);
+	
+	// export labels
+	char fname2[100]; snprintf(fname2, sizeof(fname2), "%s%s", argv[7], "/labels.bin");
+	FILE *fL = fopen(fname2, "wb"); fwrite(labels, sizeof(unsigned int), g.n * sim_per_seed, fL); fclose(fL);
 
 	// make averages
 	ss1 /= (g.n * sim_per_seed);
@@ -184,7 +202,7 @@ int main (int argc, char *argv[]) {
         free(n[i].nb);
         free(n[i].weights);
     }
-	free(n); free(g.heap);
+	free(n); free(g.heap); free(states); free(labels);
 	 
 	return 0;
 }
