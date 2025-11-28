@@ -76,17 +76,17 @@ def closeness_center(G, infected):
 
 def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     # X_mask: tensor with training data that is already transformed as follows: 
-    # X_sim[train_indices,:,:].select(2, 0).eq(0).to(torch.int32)
+    # X.select(2, 0).eq(0).to(torch.int32)
     # As this is the same for every outbreak, taking this out of the function leads to a massive speedup.
     # X_mask_sum: similarly, taking the computation "m1_sum = mask1.sum(dim=1)" out of the function leads to a speedup.
     # states_onehot: states of nodes one-hot encoded (test outbreak)
-    # a_sq: convergence parameter a squared (= a^2), it expects a 1d tensor (even if it is just one parameter value)
+    # a_sq: convergence parameter a-squared (= a^2), it expects a 1d tensor (even if it is just one parameter value)
     # ======================================================
     # First store number of training examples and number of nodes.
     n_sim, n_nodes = X_mask.shape
     # Here we compute the number of training examples per seed node.
     n_per_node = int(n_sim / n_nodes)
-    # Here we get a tensor contining integers (0/1) that indicate infected and not infected nodes.
+    # Here we get a tensor containing integers (0/1) that indicate infected and not infected nodes.
     mask2 = states_onehot.select(1, 0).eq(0).to(torch.int32)
     # The intersection is conveniently the inner product of the matrix and the vector.
     inter = X_mask @ mask2
@@ -114,7 +114,7 @@ def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     mask = (output_n > 0).all(dim=1)
     output_n = output_n[mask]
     output_2n = output_2n[mask]
-    # To check convergence, we need to normalized probability distributions.
+    # To check convergence, we need the normalized probability distributions.
     # First, we compute row sums.
     row_sums = output_2n.sum(dim=1, keepdim=True)
     # Normalize

@@ -410,19 +410,18 @@ if __name__ == "__main__":
 	# =========================================================
 	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
 
-	# This is a bit more involved now because we fist tune the
-	# hyperparameter 'a' using 1/10 of the simulated data
-	# as a validation set.
-
 	# Measure start time.
 	start_time = time.perf_counter()
 
 	# To speed up computations of SME, we already transform training data
 	# into a 2D tensor that encodes with (0/1) which nodes are infected and
-	# which are not.
+	# which are not. torch.select slices along the selected dimension (2)
+	# at the given index (0), which is the Susceptible slice. eq(0) sets all
+	# elements to True which are 0 (thus all non-susceptible nodes).
 	Xtrain_mask = Xtrain.select(2, 0).eq(0).to(torch.int32)
 
 	# Similarly, to speed up the procedure, we compute the rowsums.
+	# This returns the number of infected and recovered nodes per training outbreak.
 	Xtrain_mask_sum = Xtrain_mask.sum(dim=1)
 
 	# Possible hyperparamter values a^2.
