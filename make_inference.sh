@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # -------- CONFIGURATION --------
-PARENT_DIR="Diverse_Fraternity"
+PARENT_DIR="Karate_T"
 BASE_PATH="data/$PARENT_DIR"
 
 # -------- RUN INFERENCE --------

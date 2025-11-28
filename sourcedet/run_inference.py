@@ -1,7 +1,3 @@
-# -------------------------------------------------------------
-# Wrapper for GNN-based source detection
-# -------------------------------------------------------------
-
 # Import libraries
 import os
 import sys
@@ -10,8 +6,6 @@ import time
 import torch
 import numpy as np
 import networkx as nx
-from scipy.stats import rankdata
-from sklearn.model_selection import train_test_split
 from sys import argv
 from pathlib import Path
 from subprocess import check_output
@@ -24,39 +18,41 @@ from .benchmarks import jordan_center, degree_center, betweenness_center, closen
 from .utils import one_hot, log_sum_exp
 
 from scipy.sparse.linalg import eigsh
-from torch_geometric.loader import DataLoader
 from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
 
 # Number of test simulations per source node.
 SIM_PER_SEED = 100
+
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
-#RANDOM_SEED = 4253219522064423224
 RANDOM_SEED = 4253219522064423221
 
+# =========================================================
+# INFERENCE ROUTINE ---------------------------------------
 # =========================================================
 
 if __name__ == "__main__":
 
-    # Check that number of arguments is correct
+    # Check that number of arguments is correct.
 	if len(argv) != 2:
 		print('usage: python3 run_inference.py [data directory]')
 		exit()
 
-	# Path to data directory
+	# Path to data directory.
 	dirname = 'data/' + argv[1]
 
-	# Create a subdirectory for inference results
+	# Create a subdirectory for inference results.
 	os.makedirs(dirname + '/inference')
 
-	# Load parameters from YAML file
+	# Load parameters from YAML file.
 	with open(dirname + "/config.yaml", "r") as fp:
 		p = yaml.safe_load(fp)
 
-	# Select device
+	# Select device.
 	device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 	print(f"Using device: {device}")
+	# Allows inbuilt cudnn auto-tuner to find best config for hardware.
 	torch.backends.cudnn.benchmark = True
 
 	# =========================================================
@@ -81,16 +77,11 @@ if __name__ == "__main__":
 	# Add edges to graph.
 	G.add_edges_from([(e[0], e[1]) for e in edges])
 
-	# Adjacency info in the format that PyG model expects
+	# Adjacency info in the format that PyG model expects.
 	edge_index = from_networkx(G).edge_index
 
-	# Import edge weights
-	if p["EDGE_WEIGHTS"]:
-		# If the graph has edge weights, we import them
-		weights = torch.load(dirname + "/edge_weights.pt")
-	else:
-		# Otherwise, we just set them to None
-		weights = None
+	# Import edge weights (or set them to None).
+	weights = torch.load(dirname + "/edge_weights.pt") if p["EDGE_WEIGHTS"] else None
 
 	# =========================================================
 	# TEST DATA -----------------------------------------------
@@ -105,36 +96,36 @@ if __name__ == "__main__":
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide
 	# the C code the value beta = 2/0.5 = 4.
 	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
-	out = check_output(['sir/sir', dirname + '/graph.csv', str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(0), str(SIM_PER_SEED), str(RANDOM_SEED)])
+	out = check_output(['sir/sir', dirname + '/graph.csv', str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(0), str(SIM_PER_SEED), str(RANDOM_SEED), dirname + '/inference'])
 
-	# Decode the C output
+	# Decode the C output (it's now only the avg. outbreaks size and R0).
 	a = out.decode().split('\n')
 
 	# Print avg. outbreak size and R0 to console.
-	# The average outbreak size is given in the third to last list element.
-	# The average R0 is given in the second to last list element.
+	# The average outbreak size is given in the first list element.
+	# The average R0 is given in the second list element.
 	# The last list element is always an empty string ('').
 	print('============================')
-	print(a[len(a)-3])
-	print(a[len(a)-2])
+	print(a[0])
+	print(a[1])
 
-	# Store simulation results in numpy format
-	# For the sources, we only want every other element starting with the first one ([::2])
-	# For the states, we only want every other element starting with the second ([1::2])
-	# Truth values (sources)
-	y = torch.tensor(list(map(int, a[:len(a)-3][::2])), dtype=torch.int64)
+	# Load the binary files with states and labels.
+	X = np.fromfile(dirname + "/inference/states.bin", dtype=np.int8).reshape(SIM_PER_SEED * n_nodes, n_nodes)
+	y = np.fromfile(dirname + "/inference/labels.bin", dtype=np.int32)
 
-	# Node feature tensor
-	X = torch.tensor([[one_hot(3, q) for q in list(map(int, s))] for s in a[:len(a)-3][1::2]], dtype=torch.float32)
+	# Convert states to a torch tensor.
+	X = torch.from_numpy(X).long()
 
-	# Count number of simulation runs with only one infected node
-	print(f'#Sim. one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
+	# One-hot encode node states.
+	X = torch.nn.functional.one_hot(X, num_classes=3).float()
 
-	# Store simulation results in inference directory
-	torch.save(y, dirname + "/inference/y.pt")
-	torch.save(X, dirname + "/inference/X.pt")
+	# Truth values (sources) in torch format.
+	y = torch.from_numpy(y).long()
 
-	# Move tensors to GPU (if available)
+	# Count number of simulation runs with only one infected node.
+	print(f'Number of sim. with only one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
+
+	# Move tensors to GPU (if available), otherwise they are on CPU.
 	X = X.to(device)
 	y = y.to(device)
 	edge_index = edge_index.to(device)
@@ -142,30 +133,47 @@ if __name__ == "__main__":
 		weights = weights.to(device)
 
 	# =========================================================
+	# LOAD TRAINING DATA --------------------------------------
+	# =========================================================
+
+	# Load the binary files with states and labels.
+	# They are needed for SME and MCMF below.
+	Xtrain = np.fromfile(dirname + "/states.bin", dtype=np.int8).reshape(p["SIM_PER_SEED"] * n_nodes, n_nodes)
+
+	# Convert states to a torch tensor.
+	Xtrain = torch.from_numpy(Xtrain).long()
+
+	# One-hot encode node states.
+	Xtrain = torch.nn.functional.one_hot(Xtrain, num_classes=3).float()
+
+	# =========================================================
 	# FEATURE AUGMENTATION ------------------------------------
 	# =========================================================
 
-	# Compute normalized graph Laplacian
-	L_norm = nx.normalized_laplacian_matrix(G)
+	# Compute normalized graph Laplacian.
+	# L_norm = nx.normalized_laplacian_matrix(G)
 
-	# Get the first k eigenvectors of norm. graph Laplacian
-	_, eigenvectors = eigsh(L_norm, k=5, which='SM')
+	# Get the first k eigenvectors of norm. graph Laplacian.
+	# _, eigenvectors = eigsh(L_norm, k=5, which='SM')
 
-	# Compute centrality measures
+	# Compute centrality measures.
 	bc = nx.betweenness_centrality(G)
 	cc = nx.closeness_centrality(G)
 
-	# Organize new features in nested list
-	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)]]
+	# Compute local clustering coefficients.
+	lc = nx.clustering(G)
 
-	# Add eigenvectors to features list
-	#features.extend(eigenvectors.T.tolist())
+	# Organize new features in nested list.
+	features = [[G.degree[n] for n in sorted(G.nodes)], [bc[n] for n in sorted(G.nodes)], [cc[n] for n in sorted(G.nodes)], [lc[n] for n in sorted(G.nodes)]]
+
+	# Add eigenvectors to features list.
+	# features.extend(eigenvectors.T.tolist())
 
 	# Count number of features so that we can "soft-code" the
 	# number of input features when we initialize the model.
 	num_feat = len(features)
 
-	# Reshape new features
+	# Reshape new features.
 	features = list(zip(*features))
 
 	# =========================================================
@@ -174,10 +182,10 @@ if __name__ == "__main__":
 
 	# Conditionally set the number of input features
 	# (depending on whether we do feature augmentation or not).
-	num_node_features = (3+num_feat) if p["FEATURE_AUGMENTATION"] else 3
+	num_node_features = (3 + num_feat) if p["FEATURE_AUGMENTATION"] else 3
 
 	# Initialize the model architecture.
-	# WARNING: number of features is hardcoded for now.
+	# NOTE: number of features is hardcoded for now.
 	model = GNN(
 		num_preprocess_layers=p["PREPROCESSING_LAYERS"],
 		embed_dim_preprocess=p["EMBED_DIM_PREPROCESS"],
@@ -202,8 +210,8 @@ if __name__ == "__main__":
 	# INFERENCE -----------------------------------------------
 	# =========================================================
 
-	# Number of test examples
-	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
+	# Number of test examples.
+	# NOTE: we purposefully do NOT take the SIM_PER_SEED out of the dict p.
 	n = n_nodes * SIM_PER_SEED
 
 	# Tensor of zeros to which we will add probabilities of ensemble.
@@ -218,7 +226,7 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_GNN.txt', 'w') as resfile:
 		# Iterate over data in test dataset to compute model predictions.
 		for idx in range(n):
@@ -229,18 +237,19 @@ if __name__ == "__main__":
 				states_current = torch.cat((states_current, torch.tensor(features)), dim=1)
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
-			# Move to device (GPU or CPU)
+			# Move to device (GPU or CPU).
 			states_current = states_current.to(device)
 			batch = torch.zeros(n_nodes, dtype=torch.int64).to(device)
 			# Forward pass to compute model predictions.
 			out = model(states_current, edge_index, weights, batch)
 			# Add output to ensemble predictions.
 			ensemble[idx,:] += log_sum_exp(out.detach().clone().cpu())[0]
-			# Output the (log-softmax) probability distribution
+			# Output the (log-softmax) probability distribution.
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
-			# are not considered as sources.
-			#out[:,susceptible] = -float('inf')
+			# are not considered as sources. We do not currently do
+			# that since GNN learns on its own that S nodes cannot be the source.
+			# out[:,susceptible] = -float('inf')
 			# Update evaluation measures in dict.
 			update(y[idx], G, out.cpu(), res_gnn, resfile)
 
@@ -266,7 +275,7 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_random = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_RANDOM.txt', 'w') as resfile:
 		# Iterate over data in test dataset and apply random baseline.
 		for idx in range(n):
@@ -295,7 +304,7 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_jordan = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_JORDAN.txt', 'w') as resfile:
 		# Iterate over data in test dataset and apply Jordan center method.
 		for idx in range(n):
@@ -323,7 +332,7 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_degree = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_DEGREE.txt', 'w') as resfile:
 		# Iterate over data in test dataset and apply Jordan center method.
 		for idx in range(n):
@@ -350,7 +359,7 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_btw = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_BETWEENNESS.txt', 'w') as resfile:
 		# Iterate over data in test dataset and apply Jordan center method.
 		for idx in range(n):
@@ -377,7 +386,7 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_cln = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_CLOSENESS.txt', 'w') as resfile:
 		# Iterate over data in test dataset and apply Jordan center method.
 		for idx in range(n):
@@ -399,44 +408,11 @@ if __name__ == "__main__":
 	print_results(res_cln, distr=False)
 
 	# =========================================================
-	# INDIVIDUAL-BASED APPROXIMATION --------------------------
-	'''
-	# Dictionary to store results in.
-	res_iba = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css"], 0.0)
-
-	# Open txt file for results
-	with open(dirname + '/inference/results_IBA.txt', 'w') as resfile:
-		# Iterate over data in test dataset to compute model predictions.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of infection subgraph.
-			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-			# Run IBA for all possible sources.
-			out = iba(G, inf_rec, p["BETA"], p["NU"], p["T"], states_current)
-			#out = jordan_center(G, inf_rec)
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_iba, resfile)
-
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_iba = {key: value/n for key, value in res_iba.items()}
-
-	# Print results to console.
-	print('============================')
-	print('IBA RESULTS')
-	print_results(res_iba)
-	'''
-	# =========================================================
 	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
 
 	# This is a bit more involved now because we fist tune the
 	# hyperparameter 'a' using 1/10 of the simulated data
 	# as a validation set.
-
-	# Import the training set used for GNN training.
-	# Since this forms the basis for the soft margin estim. too.
-	X_sim = torch.load(dirname + "/X.pt")
-	y_sim = torch.load(dirname + "/y.pt")
 
 	# Measure start time.
 	start_time = time.perf_counter()
@@ -444,10 +420,10 @@ if __name__ == "__main__":
 	# To speed up computations of SME, we already transform training data
 	# into a 2D tensor that encodes with (0/1) which nodes are infected and
 	# which are not.
-	X_sim_mask = X_sim.select(2, 0).eq(0).to(torch.int32)
+	Xtrain_mask = Xtrain.select(2, 0).eq(0).to(torch.int32)
 
 	# Similarly, to speed up the procedure, we compute the rowsums.
-	X_sim_mask_sum = X_sim_mask.sum(dim=1)
+	Xtrain_mask_sum = Xtrain_mask.sum(dim=1)
 
 	# Possible hyperparamter values a^2.
 	a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)])
@@ -455,7 +431,7 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_SME.txt', 'w') as resfile:
 		# Iterate over data in test dataset to compute model predictions.
 		for idx in range(n):
@@ -464,7 +440,7 @@ if __name__ == "__main__":
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
-			out = soft_margin(X_sim_mask, X_sim_mask_sum, states_current.to('cpu'), a_sq)
+			out = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_current.to('cpu'), a_sq)
 			# Add output to ensemble predictions.
 			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods
@@ -498,13 +474,13 @@ if __name__ == "__main__":
 	start_time = time.perf_counter()
 
 	# First store number of training examples and number of nodes.
-	n_sim, n_nodes, _ = X_sim.shape
+	n_sim, n_nodes, _ = Xtrain.shape
 
 	# Here we compute the number of training examples per seed node.
 	n_per_node = int(n_sim / n_nodes)
 
 	# Sum up counts per source node.
-	node_state_probs = X_sim.view(n_nodes, n_per_node, n_nodes, 3).sum(dim=1)
+	node_state_probs = Xtrain.view(n_nodes, n_per_node, n_nodes, 3).sum(dim=1)
 	# Add-1 smoothing.
 	# This is necessary for small samples as some nodes may never be observed in one
 	# of the states which would lead to a node state probability of 0.
@@ -512,13 +488,13 @@ if __name__ == "__main__":
 	# Subtract the 1 from diagonal of "susceptible" slice.
 	# Why? Cause the source nodes should have zero prob. of being susceptible.
 	node_state_probs[:, :, 0] -= torch.eye(n_nodes, device=node_state_probs.device)
-	# Normalize along last dimension to get probabilities
+	# Normalize along last dimension to get probabilities.
 	node_state_probs = node_state_probs / node_state_probs.sum(dim=2, keepdim=True)
 
 	# Dictionary to store results in.
 	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_MCS.txt', 'w') as resfile:
 		# Iterate over data in test dataset to compute model predictions.
 		for idx in range(n):
@@ -560,7 +536,7 @@ if __name__ == "__main__":
 	# Dictionary to store results in.
 	res_ens = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
-	# Open txt file for results
+	# Open txt file for results.
 	with open(dirname + '/inference/results_ENS.txt', 'w') as resfile:
 		# Iterate over data in test dataset to compute model predictions.
 		for idx in range(n):
