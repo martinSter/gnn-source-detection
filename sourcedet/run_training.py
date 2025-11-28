@@ -294,7 +294,7 @@ if __name__ == "__main__":
 			# Feature augmentation if they have been provided.
 			if augment_feat is not None:
 				# Replicate the features according to batch size (B).
-				new_feat = torch.tensor(augment_feat * B)
+				new_feat = torch.tensor(augment_feat * B).to(device)
 				# Add features as new columns.
 				x = torch.cat((x, new_feat), dim=1)
 			# Add x to device.
@@ -348,7 +348,7 @@ if __name__ == "__main__":
 				# Feature augmentation if they have been provided.
 				if augment_feat is not None:
 					# Replicate the features according to batch size (B).
-					new_feat = torch.tensor(augment_feat * B)
+					new_feat = torch.tensor(augment_feat * B).to(device)
 					# Add features as new columns.
 					x = torch.cat((x, new_feat), dim=1)
 				# Add x to device.
