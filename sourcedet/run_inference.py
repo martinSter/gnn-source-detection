@@ -176,6 +176,8 @@ if __name__ == "__main__":
 	# Reshape new features.
 	features = list(zip(*features))
 
+	features = torch.tensor(features).to(device)
+
 	# =========================================================
 	# MODEL SETUP ---------------------------------------------
 	# =========================================================
@@ -234,7 +236,7 @@ if __name__ == "__main__":
 			states_current = X[idx,:,:]
 			# Augment with additional features if setup is like that.
 			if p["FEATURE_AUGMENTATION"]:
-				states_current = torch.cat((states_current, torch.tensor(features)), dim=1)
+				states_current = torch.cat((states_current, features), dim=1)
 			# We need to get indices of susceptible nodes.
 			susceptible = (states_current[:,0] == 1.0)
 			# Move to device (GPU or CPU).
