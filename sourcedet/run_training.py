@@ -15,7 +15,7 @@ from subprocess import check_output
 from random import getrandbits, randint
 
 from .nwk import import_nwk, create_nwk
-from .model import GNN, MLP, DONG, SHAH, HADDAD
+from .model import GNN, MLP, DONG, SHAH, HADDAD, IGCN
 from .evaluate import top_k, scoring_rules
 from .utils import one_hot, EarlyStopper, plot_train_valid_curves
 
@@ -51,8 +51,11 @@ if __name__ == "__main__":
 	with open(args.nwk, "r") as fp:
 		nwk_args = yaml.safe_load(fp)
 
+	# Get the model to be trained.
+	model_name = args.params["MODEL"]
+
 	# Create a subdirectory for results and network file based on Linux timestamp.
-	dirname = 'data/results_' + str(int(time.time())) + str(randint(1000, 9999))
+	dirname = 'data/results_' + model_name + '_' + str(int(time.time())) + str(randint(1000, 9999))
 	os.makedirs(dirname)
 
 	# Select device.
@@ -238,6 +241,20 @@ if __name__ == "__main__":
 	num_node_features = (3 + num_feat) if args.params["FEATURE_AUGMENTATION"] else 3
 
 	# Initialize the model architecture.
+	if model_name == "DONG":
+		model = DONG(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"]).to(device)
+	elif model_name == "SHAH":
+		model = SHAH(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"]).to(device)
+	elif model_name == "HADDAD":
+		model = HADDAD(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"], args.params["AGGREGATION"]).to(device)
+	elif model_name == "MLP":
+		model = MLP(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"]).to(device)
+	elif model_name == "IGCN":
+		model = IGCN(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"]).to(device)
+	else:
+		raise ValueError(f"Unknown model: {model_name}")
+
+	# Initialize the model architecture.
 	# model = GNN(
 		# num_preprocess_layers=args.params["PREPROCESSING_LAYERS"],
 		# embed_dim_preprocess=args.params["EMBED_DIM_PREPROCESS"],
@@ -254,8 +271,8 @@ if __name__ == "__main__":
 
 	# model = DONG(5, num_node_features, 512, n_nodes, 0.1).to(device)
 	# model = SHAH(10, num_node_features, 128, n_nodes, 0.256).to(device)
-	model = HADDAD(3, num_node_features, 128, n_nodes, 0.1, "max").to(device)
-	model = MLP(5, num_node_features, 128, n_nodes, 0.1).to(device)
+	# model = HADDAD(3, num_node_features, 128, n_nodes, 0.1, "max").to(device)
+	# model = MLP(5, num_node_features, 128, n_nodes, 0.1).to(device)
 
 	# Print model to console.
 	print('============================')
