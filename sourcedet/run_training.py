@@ -15,7 +15,7 @@ from subprocess import check_output
 from random import getrandbits, randint
 
 from .nwk import import_nwk, create_nwk
-from .model import GNN, ResistanceLoss
+from .model import GNN, MLP, DONG, SHAH, HADDAD
 from .evaluate import top_k, scoring_rules
 from .utils import one_hot, EarlyStopper, plot_train_valid_curves
 
@@ -238,19 +238,24 @@ if __name__ == "__main__":
 	num_node_features = (3 + num_feat) if args.params["FEATURE_AUGMENTATION"] else 3
 
 	# Initialize the model architecture.
-	model = GNN(
-		num_preprocess_layers=args.params["PREPROCESSING_LAYERS"],
-		embed_dim_preprocess=args.params["EMBED_DIM_PREPROCESS"],
-		num_postprocess_layers=args.params["POSTPROCESSING_LAYERS"],
-		num_conv_layers=args.params["LAYERS"],
-		aggr=args.params["AGGREGATION"],
-		num_node_features=num_node_features,
-		hidden_channels=args.params["HIDDEN_CHANNELS"],
-		num_classes=n_nodes,
-		dropout_rate=args.params["DROPOUT_RATE"],
-		batch_norm=args.params["BATCH_NORMALIZATION"],
-		skip=args.params["SKIP"]
-	).to(device)
+	# model = GNN(
+		# num_preprocess_layers=args.params["PREPROCESSING_LAYERS"],
+		# embed_dim_preprocess=args.params["EMBED_DIM_PREPROCESS"],
+		# num_postprocess_layers=args.params["POSTPROCESSING_LAYERS"],
+		# num_conv_layers=args.params["LAYERS"],
+		# aggr=args.params["AGGREGATION"],
+		# num_node_features=num_node_features,
+		# hidden_channels=args.params["HIDDEN_CHANNELS"],
+		# num_classes=n_nodes,
+		# dropout_rate=args.params["DROPOUT_RATE"],
+		# batch_norm=args.params["BATCH_NORMALIZATION"],
+		# skip=args.params["SKIP"]
+	# ).to(device)
+
+	# model = DONG(5, num_node_features, 512, n_nodes, 0.1).to(device)
+	# model = SHAH(10, num_node_features, 128, n_nodes, 0.256).to(device)
+	model = HADDAD(3, num_node_features, 128, n_nodes, 0.1, "max").to(device)
+	model = MLP(5, num_node_features, 128, n_nodes, 0.1).to(device)
 
 	# Print model to console.
 	print('============================')
@@ -258,9 +263,6 @@ if __name__ == "__main__":
 
 	# Specify optimizer and learning rate.
 	optimizer = torch.optim.Adam(model.parameters(), lr=args.params["LEARNING_RATE"], weight_decay=5e-4)
-
-	# Setup custom loss.
-	# criterion = ResistanceLoss(torch.from_numpy(nx.to_numpy_array(G, weight=None)))
 
 	# Function to efficiently make a edge_index object that represents B x graph.
 	def make_batched_edge_index(B):

@@ -4,6 +4,7 @@ import numpy as np
 from torch.nn import Linear, Sequential
 from torch_geometric.nn import GCNConv, GraphConv, SAGEConv, GATConv, GINConv
 
+# -----------------------------------------------------------
 class ResistanceLoss(torch.nn.Module):
     def __init__(self, adjacency_matrix: torch.Tensor):
         super().__init__()
@@ -52,6 +53,7 @@ class ResistanceLoss(torch.nn.Module):
         else:
             return loss
 
+# -----------------------------------------------------------
 class GNN(torch.nn.Module):
 	def __init__(self, num_preprocess_layers, embed_dim_preprocess, num_postprocess_layers, num_conv_layers, aggr, num_node_features, hidden_channels, num_classes, dropout_rate, batch_norm, skip):
 		super(GNN, self).__init__()
@@ -193,3 +195,236 @@ class GNN(torch.nn.Module):
 		x1 = F.log_softmax(x1, dim=1)
 
 		return x1
+
+# -----------------------------------------------------------
+class DONG(torch.nn.Module):
+	def __init__(self, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
+		super(DONG, self).__init__()
+
+		# This code is partially inspired by code by Rodrigo Haddad:
+		# https://github.com/rodrigohaddad/multiple-source-detector-gnn/tree/main
+
+		# Save num_conv_layers in self.
+		self.num_conv_layers = num_conv_layers
+		# Save num_classes in self.
+		self.num_classes = num_classes
+		# Save dropout rate in self.
+		self.dropout_rate = dropout_rate
+
+		# Initialize lists for preprocessing, convolution, postprocessing, and final layers.
+		self.convs = torch.nn.ModuleList()
+		self.activ = torch.nn.ModuleList() # ReLU activations for graph conv. layers.
+		self.final = torch.nn.Sequential() # Final linear layer.
+
+		# -----------------------------------------------------------------------
+		# CONVOLUTION LAYERS
+
+		# Create layers based on num_conv_layers.
+		for l in range(self.num_conv_layers):
+			# Input size is different for first layer (and this also depends on whether preprocessing is done or not).
+			in_channels = num_node_features if l == 0 else hidden_channels
+			# Graph convolution layer
+			self.convs.append(GCNConv(in_channels=in_channels, out_channels=hidden_channels, normalize=True, bias=False))
+			# ReLU activation
+			self.activ.append(torch.nn.ReLU())
+
+		# -----------------------------------------------------------------------
+		# FINAL LAYER
+
+		# Add final linear layer. Output channels must be 1.
+		self.final.append(Linear(hidden_channels, 1))
+
+	def forward(self, x, edge_index, edge_weights, batch):
+
+		# Iterate over graph convolution layers.
+		# Note: this is different from preprocessing layers since we also
+		# need to pass edge_index here. Thus, we make this a bit more explicite.
+		for i, conv in enumerate(self.convs):
+			# Graph convolution
+			x = conv(x, edge_index, edge_weights)
+			# Activation
+			x = self.activ[i](x)
+			# Dropout
+			x = F.dropout(x, p=self.dropout_rate, training=self.training)
+
+		# Final layer without skip connection.
+		x = self.final(x).reshape((batch.unique().shape[0], self.num_classes))
+
+		# Log-softmax
+		x = F.log_softmax(x, dim=1)
+
+		return x
+
+# -----------------------------------------------------------
+class SHAH(torch.nn.Module):
+	def __init__(self, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
+		super(SHAH, self).__init__()
+
+		# This code is partially inspired by code by Rodrigo Haddad:
+		# https://github.com/rodrigohaddad/multiple-source-detector-gnn/tree/main
+
+		# Save num_conv_layers in self.
+		self.num_conv_layers = num_conv_layers
+		# Save num_classes in self.
+		self.num_classes = num_classes
+		# Save dropout rate in self.
+		self.dropout_rate = dropout_rate
+
+		# Initialize lists for preprocessing, convolution, postprocessing, and final layers.
+		self.initial = torch.nn.Sequential() # Initial linear projection.
+		self.convs = torch.nn.ModuleList()
+		self.banor = torch.nn.ModuleList() # Batch normalization for graph conv. layers.
+		self.activ = torch.nn.ModuleList() # ReLU activations for graph conv. layers.
+		self.final = torch.nn.Sequential() # Final linear layer.
+
+		# -----------------------------------------------------------------------
+		# INITIAL LAYER
+
+		# Add initial linear projection.
+		self.initial.append(Linear(num_node_features, hidden_channels))
+
+		# -----------------------------------------------------------------------
+		# CONVOLUTION LAYERS
+
+		# Create layers based on num_conv_layers.
+		for l in range(self.num_conv_layers):
+			# Graph convolution layer
+			self.convs.append(GCNConv(in_channels=hidden_channels, out_channels=hidden_channels, add_self_loops=False, bias=True))
+			# Batch normalization
+			self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
+			# Leaky ReLU activation
+			self.activ.append(torch.nn.LeakyReLU(negative_slope=0.01))
+
+		# -----------------------------------------------------------------------
+		# FINAL LAYER
+
+		# Add final linear layer. Output channels must be 1.
+		self.final.append(Linear(hidden_channels, 1))
+
+	def forward(self, x, edge_index, edge_weights, batch):
+
+		# Initial layer
+		x = self.initial(x)
+
+		# Iterate over graph convolution layers.
+		# Note: this is different from preprocessing layers since we also
+		# need to pass edge_index here. Thus, we make this a bit more explicite.
+		for i, conv in enumerate(self.convs):
+			# Store input for skip connection
+			x_res = x
+			# Graph convolution
+			x = conv(x, edge_index, edge_weights)
+			# BatchNorm
+			x = self.banor[i](x)
+			# Activation
+			x = self.activ[i](x)
+			# Dropout
+			x = F.dropout(x, p=self.dropout_rate, training=self.training)
+			# Skip connection
+			x = x + x_res
+
+		# Final layer.
+		x = self.final(x).reshape((batch.unique().shape[0], self.num_classes))
+
+		# Log-softmax
+		x = F.log_softmax(x, dim=1)
+
+		return x
+
+# -----------------------------------------------------------
+class HADDAD(torch.nn.Module):
+	def __init__(self, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate, aggr):
+		super(HADDAD, self).__init__()
+
+		# This code is partially inspired by code by Rodrigo Haddad:
+		# https://github.com/rodrigohaddad/multiple-source-detector-gnn/tree/main
+
+		# Save num_conv_layers in self.
+		self.num_conv_layers = num_conv_layers
+		# Save num_classes in self.
+		self.num_classes = num_classes
+		# Save dropout rate in self.
+		self.dropout_rate = dropout_rate
+
+		# Initialize list for convolution layers and activations.
+		self.convs = torch.nn.ModuleList()
+		self.activ = torch.nn.ModuleList() # ReLU activations for graph conv. layers.
+
+		# -----------------------------------------------------------------------
+		# CONVOLUTION LAYERS
+
+		# Create layers based on num_conv_layers.
+		for l in range(self.num_conv_layers):
+			# Input size is different for first layer.
+			in_channels = num_node_features if l == 0 else hidden_channels
+			# Output size for last layer.
+			out_channels = 1 if l == self.num_conv_layers - 1 else hidden_channels
+			# Graph convolution layer
+			self.convs.append(SAGEConv(in_channels=in_channels, out_channels=out_channels, aggr=aggr))
+			# ReLU activation
+			self.activ.append(torch.nn.ReLU())
+
+	def forward(self, x, edge_index, edge_weights, batch):
+
+		# Iterate over graph convolution layers.
+		for i, conv in enumerate(self.convs):
+			# Graph convolution
+			x = conv(x, edge_index)
+			if i != self.num_conv_layers - 1:
+				# Activation
+				x = self.activ[i](x)
+				# Dropout
+				x = F.dropout(x, p=self.dropout_rate, training=self.training)
+
+		# Reshaping.
+		x = x.reshape((batch.unique().shape[0], self.num_classes))
+
+		# Log-softmax
+		x = F.log_softmax(x, dim=1)
+
+		return x
+
+# -----------------------------------------------------------
+class MLP(torch.nn.Module):
+    def __init__(self, num_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
+        super(MLP, self).__init__()
+
+        # Save num_layers in self.
+        self.num_layers = num_layers
+        # Save num_classes in self.
+        self.num_classes = num_classes
+        # Save dropout rate in self.
+        self.dropout_rate = dropout_rate
+
+        # Initialize lists for linear layers and activations.
+        self.layers = torch.nn.ModuleList()
+        self.activ = torch.nn.ModuleList()
+
+        # -----------------------------------------------------------------------
+        # HIDDEN LAYERS
+        for l in range(self.num_layers):
+            in_channels = num_node_features if l == 0 else hidden_channels
+            self.layers.append(Linear(in_channels, hidden_channels))
+            self.activ.append(torch.nn.ReLU())
+
+        # -----------------------------------------------------------------------
+        # FINAL LAYER
+        self.final = torch.nn.Linear(hidden_channels, 1)
+
+    def forward(self, x, edge_index, edge_weights, batch):
+
+        # Iterate over hidden layers.
+        for i, layer in enumerate(self.layers):
+            x = layer(x)
+            x = self.activ[i](x)
+            x = F.dropout(x, p=self.dropout_rate, training=self.training)
+
+        # Final projection.
+        x = self.final(x)
+
+        # Reshape and log-softmax (same as GNN models).
+        # Safe to reshape since all graphs share the same fixed contact network.
+        x = x.reshape((batch.unique().shape[0], self.num_classes))
+        x = F.log_softmax(x, dim=1)
+
+        return x
