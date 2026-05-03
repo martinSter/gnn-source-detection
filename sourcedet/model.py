@@ -428,3 +428,103 @@ class MLP(torch.nn.Module):
         x = F.log_softmax(x, dim=1)
 
         return x
+
+# -----------------------------------------------------------
+class IGCNLayer(torch.nn.Module):
+    """Single IGCN layer with 9 trainable attention parameters,
+    one for each combination of S/I/R node state pairs."""
+    def __init__(self, hidden_channels):
+        super(IGCNLayer, self).__init__()
+        # Nine trainable scalar parameters, one per (source_state, target_state) pair:
+        # States: 0=Susceptible, 1=Infected, 2=Recovered
+        # mu[0]: S->S, mu[1]: S->I, mu[2]: S->R
+        # mu[3]: I->S, mu[4]: I->I, mu[5]: I->R
+        # mu[6]: R->S, mu[7]: R->I, mu[8]: R->R
+        self.mu = torch.nn.Parameter(torch.ones(9))
+        self.activation = torch.nn.LeakyReLU(negative_slope=0.01)
+
+    def forward(self, x, edge_index, node_states):
+        """
+        x:           Node feature matrix (N, hidden_channels)
+        edge_index:  Graph connectivity (2, E)
+        node_states: Integer vector (N,) where 0=S, 1=I, 2=R
+        """
+        row, col = edge_index  # row=source, col=target nodes
+
+        # State of source and target nodes per edge.
+        state_row = node_states[row]  # state of source node
+        state_col = node_states[col]  # state of target node
+
+        # Map (source_state, target_state) pair to mu index.
+        # With 3 states: index = source_state * 3 + target_state
+        edge_mu_idx = state_row * 3 + state_col  # values in {0, ..., 8}
+        edge_mu = self.mu[edge_mu_idx]
+
+        # Weighted message passing: aggregate neighbor features
+        # scaled by the appropriate mu.
+        out = torch.zeros_like(x)
+        out.scatter_add_(0, col.unsqueeze(1).expand(-1, x.size(1)),
+                         edge_mu.unsqueeze(1) * x[row])
+        # Add self-loop contribution (identity term).
+        out = out + x
+        # Activation.
+        out = self.activation(out)
+        return out
+
+# -----------------------------------------------------------
+class IGCN(torch.nn.Module):
+    def __init__(self, num_igcn_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
+        super(IGCN, self).__init__()
+
+        # Save parameters.
+        self.num_igcn_layers = num_igcn_layers
+        self.num_classes = num_classes
+        self.dropout_rate = dropout_rate
+
+        # -----------------------------------------------------------------------
+        # BATCH NORMALIZATION (input layer)
+        self.input_bn = torch.nn.BatchNorm1d(num_node_features)
+
+        # -----------------------------------------------------------------------
+        # INITIAL GCN LAYER (one standard GCN layer, per paper architecture)
+        self.initial_gcn = GCNConv(in_channels=num_node_features,
+                                   out_channels=hidden_channels,
+                                   add_self_loops=True, bias=True)
+        self.initial_activation = torch.nn.LeakyReLU(negative_slope=0.01)
+
+        # -----------------------------------------------------------------------
+        # IGCN LAYERS
+        self.igcn_layers = torch.nn.ModuleList(
+            [IGCNLayer(hidden_channels) for _ in range(num_igcn_layers)]
+        )
+
+        # -----------------------------------------------------------------------
+        # FINAL LAYER (FC projection to 1 output per node)
+        self.final = torch.nn.Linear(hidden_channels, 1)
+
+    def forward(self, x, edge_index, edge_weights, batch):
+
+        # Extract node states from one-hot encoded features.
+        # x[:, 0:3] are the one-hot encoded S/I/R states (0=S, 1=I, 2=R).
+        node_states = x[:, 0:3].argmax(dim=1).long()
+
+        # Input batch normalization.
+        x = self.input_bn(x)
+
+        # Initial GCN layer.
+        x = self.initial_gcn(x, edge_index, edge_weights)
+        x = self.initial_activation(x)
+
+        # IGCN layers.
+        for igcn in self.igcn_layers:
+            x = F.dropout(x, p=self.dropout_rate, training=self.training)
+            x = igcn(x, edge_index, node_states)
+
+        # Final FC projection.
+        x = self.final(x)
+
+        # Reshape and log-softmax (same as other models).
+        # Safe to reshape since all graphs share the same fixed contact network.
+        x = x.reshape((batch.unique().shape[0], self.num_classes))
+        x = F.log_softmax(x, dim=1)
+        return x
