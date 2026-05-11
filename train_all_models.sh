@@ -24,7 +24,7 @@ COMMON_PARAMS='{
   "NEPOCHS": 500,
   "NU": 1.0,
   "PATIENCE": 5,
-  "SIM_PER_SEED": 100,
+  "SIM_PER_SEED": 500,
   "T": 0.85,
   "SAMPLED_T": false
 }'
@@ -45,13 +45,13 @@ print(json.dumps(p, indent=2))
 PARAMS_SHAH=$(echo "$COMMON_PARAMS" | python3 -c "
 import json, sys
 p = json.load(sys.stdin)
-p.update({'MODEL': 'SHAH', 'LAYERS': 10, 'HIDDEN_CHANNELS': 128, 'DROPOUT_RATE': 0.1})
+p.update({'MODEL': 'SHAH', 'LAYERS': 5, 'HIDDEN_CHANNELS': 128, 'DROPOUT_RATE': 0.1})
 print(json.dumps(p, indent=2))
 ")
 PARAMS_HADDAD=$(echo "$COMMON_PARAMS" | python3 -c "
 import json, sys
 p = json.load(sys.stdin)
-p.update({'MODEL': 'HADDAD', 'LAYERS': 3, 'HIDDEN_CHANNELS': 128, 'DROPOUT_RATE': 0.1, 'AGGREGATION': 'max'})
+p.update({'MODEL': 'HADDAD', 'LAYERS': 5, 'HIDDEN_CHANNELS': 128, 'DROPOUT_RATE': 0.1, 'AGGREGATION': 'max'})
 print(json.dumps(p, indent=2))
 ")
 PARAMS_MLP=$(echo "$COMMON_PARAMS" | python3 -c "

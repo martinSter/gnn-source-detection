@@ -1,6 +1,5 @@
 # Import libraries
 import os
-import sys
 import yaml
 import time
 import argparse
@@ -8,20 +7,14 @@ import json
 import torch
 import numpy as np
 import networkx as nx
-import matplotlib.pyplot as plt
-from sys import argv
-from pathlib import Path
 from subprocess import check_output
-from random import getrandbits, randint
+from random import randint
 
-from .nwk import import_nwk, create_nwk
-from .model import GNN, MLP, DONG, SHAH, HADDAD, IGCN
-from .evaluate import top_k, scoring_rules
-from .utils import one_hot, EarlyStopper, plot_train_valid_curves
+from .nwk import create_nwk
+from .model import MLP, DONG, SHAH, HADDAD, IGCN
+from .utils import EarlyStopper, plot_train_valid_curves
 
-from scipy.sparse.linalg import eigsh
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import brier_score_loss
+import sklearn.model_selection
 from torch.utils.data import DataLoader
 from torch_geometric.utils.convert import from_networkx
 import torch.nn.functional as F
@@ -207,7 +200,7 @@ if __name__ == "__main__":
 	# Tensor of indices that are used in train_test_split ([0, ..., len(dataset)]).
 	indices = np.arange(n_nodes * args.params["SIM_PER_SEED"], dtype=np.int64)
 	# Sample the indices for stratified train-valid-test split.
-	train_indices, valid_indices = train_test_split(indices, test_size=3/10, stratify=y.numpy(), random_state=42)
+	train_indices, valid_indices = sklearn.model_selection.train_test_split(indices, test_size=3/10, stratify=y.numpy(), random_state=42)
 
 	# Transform to torch format.
 	train_indices = torch.from_numpy(train_indices).long()
@@ -254,26 +247,6 @@ if __name__ == "__main__":
 	else:
 		raise ValueError(f"Unknown model: {model_name}")
 
-	# Initialize the model architecture.
-	# model = GNN(
-		# num_preprocess_layers=args.params["PREPROCESSING_LAYERS"],
-		# embed_dim_preprocess=args.params["EMBED_DIM_PREPROCESS"],
-		# num_postprocess_layers=args.params["POSTPROCESSING_LAYERS"],
-		# num_conv_layers=args.params["LAYERS"],
-		# aggr=args.params["AGGREGATION"],
-		# num_node_features=num_node_features,
-		# hidden_channels=args.params["HIDDEN_CHANNELS"],
-		# num_classes=n_nodes,
-		# dropout_rate=args.params["DROPOUT_RATE"],
-		# batch_norm=args.params["BATCH_NORMALIZATION"],
-		# skip=args.params["SKIP"]
-	# ).to(device)
-
-	# model = DONG(5, num_node_features, 512, n_nodes, 0.1).to(device)
-	# model = SHAH(10, num_node_features, 128, n_nodes, 0.256).to(device)
-	# model = HADDAD(3, num_node_features, 128, n_nodes, 0.1, "max").to(device)
-	# model = MLP(5, num_node_features, 128, n_nodes, 0.1).to(device)
-
 	# Print model to console.
 	print('============================')
 	print(model)
@@ -281,7 +254,7 @@ if __name__ == "__main__":
 	# Specify optimizer and learning rate.
 	optimizer = torch.optim.Adam(model.parameters(), lr=args.params["LEARNING_RATE"], weight_decay=5e-4)
 
-	# Function to efficiently make a edge_index object that represents B x graph.
+	# Function to efficiently make an edge_index object that represents B x graph.
 	def make_batched_edge_index(B):
 		offsets = torch.arange(B, dtype=torch.long, device=edge_index.device) * n_nodes
 		offsets = offsets.repeat_interleave(E)
