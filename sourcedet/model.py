@@ -1,3 +1,4 @@
+from sympy import deg
 import torch
 import torch.nn.functional as F
 from torch.nn import Linear
@@ -460,6 +461,12 @@ class IGCNLayer(torch.nn.Module):
         # Weighted message passing: aggregate neighbor features scaled by the appropriate mu.
         out = torch.zeros_like(x)
         out.scatter_add_(0, col.unsqueeze(1).expand(-1, x.size(1)), edge_mu.unsqueeze(1) * x[row])
+
+        # Normalize by node degree to prevent scale explosion.
+        deg = torch.zeros(x.size(0), device=x.device)
+        deg.scatter_add_(0, col, torch.ones_like(col, dtype=torch.float))
+        out = out / deg.clamp(min=1).unsqueeze(1)
+
         # Add self-loop contribution (identity term).
         out = out + x
         # Activation.
