@@ -1,25 +1,20 @@
 # Import libraries
 import os
-import sys
 import yaml
 import time
 import torch
 import numpy as np
 import networkx as nx
 from sys import argv
-from pathlib import Path
 from subprocess import check_output
-from random import getrandbits, choice
+import random
 
-from .nwk import import_nwk, create_nwk
-from .model import GNN
-from .evaluate import update, print_results, top_k
+from .model import DONG, SHAH, HADDAD, MLP, IGCN
+from .evaluate import update, print_results
 from .benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, soft_margin, mcs_mean_field
-from .utils import one_hot, log_sum_exp
+from .utils import log_sum_exp
 
-from scipy.sparse.linalg import eigsh
 from torch_geometric.utils.convert import from_networkx
-import torch.nn.functional as F
 
 # Number of test simulations per source node.
 SIM_PER_SEED = 100
@@ -48,6 +43,9 @@ if __name__ == "__main__":
 	# Load parameters from YAML file.
 	with open(dirname + "/config.yaml", "r") as fp:
 		p = yaml.safe_load(fp)
+	
+	# Get the model name from the parameters.
+	model_name = p["MODEL"]
 
 	# Select device.
 	device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -175,7 +173,6 @@ if __name__ == "__main__":
 
 	# Reshape new features.
 	features = list(zip(*features))
-
 	features = torch.tensor(features).to(device)
 
 	# =========================================================
@@ -187,20 +184,18 @@ if __name__ == "__main__":
 	num_node_features = (3 + num_feat) if p["FEATURE_AUGMENTATION"] else 3
 
 	# Initialize the model architecture.
-	# NOTE: number of features is hardcoded for now.
-	model = GNN(
-		num_preprocess_layers=p["PREPROCESSING_LAYERS"],
-		embed_dim_preprocess=p["EMBED_DIM_PREPROCESS"],
-		num_postprocess_layers=p["POSTPROCESSING_LAYERS"],
-		num_conv_layers=p["LAYERS"],
-		aggr=p["AGGREGATION"],
-		num_node_features=num_node_features,
-		hidden_channels=p["HIDDEN_CHANNELS"],
-		num_classes=n_nodes,
-		dropout_rate=p["DROPOUT_RATE"],
-		batch_norm=p["BATCH_NORMALIZATION"],
-		skip=p["SKIP"]
-	).to(device)
+	if model_name == "DONG":
+		model = DONG(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
+	elif model_name == "SHAH":
+		model = SHAH(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
+	elif model_name == "HADDAD":
+		model = HADDAD(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"], p["AGGREGATION"]).to(device)
+	elif model_name == "MLP":
+		model = MLP(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
+	elif model_name == "IGCN":
+		model = IGCN(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
+	else:
+		raise ValueError(f"Unknown model: {model_name}")
 
 	# Load trained model weights from file.
 	model.load_state_dict(torch.load(dirname + '/model_weights.pth', weights_only=True))
@@ -215,9 +210,6 @@ if __name__ == "__main__":
 	# Number of test examples.
 	# NOTE: we purposefully do NOT take the SIM_PER_SEED out of the dict p.
 	n = n_nodes * SIM_PER_SEED
-
-	# Tensor of zeros to which we will add probabilities of ensemble.
-	ensemble = torch.zeros(n, n_nodes)
 
 	# =========================================================
 	# GNN -----------------------------------------------------
@@ -244,8 +236,6 @@ if __name__ == "__main__":
 			batch = torch.zeros(n_nodes, dtype=torch.int64).to(device)
 			# Forward pass to compute model predictions.
 			out = model(states_current, edge_index, weights, batch)
-			# Add output to ensemble predictions.
-			ensemble[idx,:] += log_sum_exp(out.detach().clone().cpu())[0]
 			# Output the (log-softmax) probability distribution.
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
@@ -267,7 +257,7 @@ if __name__ == "__main__":
 
 	# Print results to console.
 	print('============================')
-	print('GNN RESULTS')
+	print(f'{model_name} RESULTS')
 	print_results(res_gnn)
 	print(f"Average time per inference run: {elapsed / n:.6f} seconds")
 
@@ -288,7 +278,7 @@ if __name__ == "__main__":
 			# Initialize tensor of zeros.
 			out = torch.zeros(1, n_nodes)
 			# Set probability of a randomly chosen node of the inf. subgraph to 1.
-			out[:,choice(inf_rec)] = 1.0
+			out[:,random.choice(inf_rec)] = 1.0
 			# Update evaluation measures in dict.
 			update(y[idx], G, out, res_random, resfile, distr=False)
 
@@ -442,8 +432,6 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
 			out = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_current.to('cpu'), a_sq)
-			# Add output to ensemble predictions.
-			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
@@ -505,8 +493,6 @@ if __name__ == "__main__":
 			susceptible = (states_current[:,0] == 1.0)
 			# Run the soft margin estimator.
 			out = mcs_mean_field(node_state_probs, states_current.to('cpu'))
-			# Add output to ensemble predictions.
-			ensemble[idx,:] += log_sum_exp(out)[0]
 			# Output the log-likelihoods
 			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
 			# Set susceptible nodes to neg. infinity such that they
@@ -530,33 +516,3 @@ if __name__ == "__main__":
 	print('MCS MEAN-FIELD RESULTS')
 	print_results(res_mcs)
 	print(f"Average time per inference run: {elapsed / n:.6f} seconds")
-
-	# =========================================================
-	# ENSEMBLE ------------------------------------------------
-
-	# Dictionary to store results in.
-	res_ens = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
-
-	# Open txt file for results.
-	with open(dirname + '/inference/results_ENS.txt', 'w') as resfile:
-		# Iterate over data in test dataset to compute model predictions.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of susceptible nodes.
-			susceptible = (states_current[:,0] == 1.0)
-			# Get ensemble predictions for current scenario.
-			out = (ensemble[idx,:] / 3.0).unsqueeze(0)
-			# Set susceptible nodes to neg. infinity such that they
-			# are not considered as sources.
-			out[:,susceptible] = -float('inf')
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_ens, resfile)
-
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_ens = {key: value/n for key, value in res_ens.items()}
-
-	# Print results to console.
-	print('============================')
-	print('ENSEMBLE RESULTS')
-	print_results(res_ens)
