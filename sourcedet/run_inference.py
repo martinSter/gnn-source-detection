@@ -187,7 +187,7 @@ if __name__ == "__main__":
 	if model_name == "DONG":
 		model = DONG(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
 	elif model_name == "SHAH":
-		model = SHAH(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
+		model = SHAH(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"], batch_norm=p["BATCH_NORMALIZATION"], skip=p["SKIP"], activation=p["ACTIVATION"]).to(device)
 	elif model_name == "HADDAD":
 		model = HADDAD(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"], p["AGGREGATION"]).to(device)
 	elif model_name == "MLP":
