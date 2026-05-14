@@ -255,20 +255,30 @@ class DONG(torch.nn.Module):
 
 # -----------------------------------------------------------
 class SHAH(torch.nn.Module):
-	def __init__(self, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
+	def __init__(self, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate, batch_norm=True, skip=True, activation='leaky_relu'):
 		super(SHAH, self).__init__()
 
 		# This code is partially inspired by code by Rodrigo Haddad:
 		# https://github.com/rodrigohaddad/multiple-source-detector-gnn/tree/main
 
-		# Save num_conv_layers in self.
+		# Save parameters in self.
 		self.num_conv_layers = num_conv_layers
-		# Save num_classes in self.
 		self.num_classes = num_classes
-		# Save dropout rate in self.
 		self.dropout_rate = dropout_rate
+		self.batch_norm = batch_norm
+		self.skip = skip
 
-		# Initialize lists for preprocessing, convolution, postprocessing, and final layers.
+		# ACTIVATION FUNCTION
+		if activation == 'leaky_relu':
+			act_fn = lambda: torch.nn.LeakyReLU(negative_slope=0.01)
+		elif activation == 'relu':
+			act_fn = lambda: torch.nn.ReLU()
+		elif activation == 'prelu':
+			act_fn = lambda: torch.nn.PReLU()
+		else:
+			raise ValueError(f"Unknown activation function: {activation}")
+
+		# Initialize things.
 		self.initial = torch.nn.Sequential() # Initial linear projection.
 		self.convs = torch.nn.ModuleList()
 		self.banor = torch.nn.ModuleList() # Batch normalization for graph conv. layers.
@@ -288,10 +298,11 @@ class SHAH(torch.nn.Module):
 		for l in range(self.num_conv_layers):
 			# Graph convolution layer
 			self.convs.append(GCNConv(in_channels=hidden_channels, out_channels=hidden_channels, add_self_loops=False, bias=True))
-			# Batch normalization
-			self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
+			# Optional batch normalization
+			if self.batch_norm:
+				self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
 			# Leaky ReLU activation
-			self.activ.append(torch.nn.LeakyReLU(negative_slope=0.01))
+			self.activ.append(act_fn())
 
 		# -----------------------------------------------------------------------
 		# FINAL LAYER
@@ -313,13 +324,15 @@ class SHAH(torch.nn.Module):
 			# Graph convolution
 			x = conv(x, edge_index, edge_weights)
 			# BatchNorm
-			x = self.banor[i](x)
+			if self.batch_norm:
+				x = self.banor[i](x)
 			# Activation
 			x = self.activ[i](x)
 			# Dropout
 			x = F.dropout(x, p=self.dropout_rate, training=self.training)
 			# Skip connection
-			x = x + x_res
+			if self.skip:
+				x = x + x_res
 
 		# Final layer.
 		x = self.final(x).reshape((batch.unique().shape[0], self.num_classes))
