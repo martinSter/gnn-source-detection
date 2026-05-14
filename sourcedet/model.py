@@ -397,6 +397,7 @@ class MLP(torch.nn.Module):
 
         # Initialize lists for linear layers and activations.
         self.layers = torch.nn.ModuleList()
+        self.banor = torch.nn.ModuleList() # Batch normalization
         self.activ = torch.nn.ModuleList()
 
         # -----------------------------------------------------------------------
@@ -404,6 +405,7 @@ class MLP(torch.nn.Module):
         for l in range(self.num_layers):
             in_channels = num_node_features if l == 0 else hidden_channels
             self.layers.append(Linear(in_channels, hidden_channels))
+            self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
             self.activ.append(torch.nn.ReLU())
 
         # -----------------------------------------------------------------------
@@ -415,6 +417,7 @@ class MLP(torch.nn.Module):
         # Iterate over hidden layers.
         for i, layer in enumerate(self.layers):
             x = layer(x)
+            x = self.banor[i](x)
             x = self.activ[i](x)
             x = F.dropout(x, p=self.dropout_rate, training=self.training)
 
@@ -425,6 +428,55 @@ class MLP(torch.nn.Module):
         x = x.reshape((batch.unique().shape[0], self.num_classes))
         x = F.log_softmax(x, dim=1)
 
+        return x
+
+# -----------------------------------------------------------
+class MLPGlobal(torch.nn.Module):
+    def __init__(self, num_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
+        super(MLPGlobal, self).__init__()
+
+        self.num_classes = num_classes
+        self.dropout_rate = dropout_rate
+        self.layers = torch.nn.ModuleList()
+        self.banor = torch.nn.ModuleList()
+        self.activ = torch.nn.ModuleList()
+
+        # Input is the entire flattened snapshot: N * num_node_features
+        for l in range(num_layers):
+            in_channels = num_classes * num_node_features if l == 0 else hidden_channels
+            self.layers.append(Linear(in_channels, hidden_channels))
+            self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
+            self.activ.append(torch.nn.ReLU())
+
+        # Linear projection for the residual connection on the first layer,
+        # since input size (N * num_node_features) != hidden_channels.
+        self.input_proj = torch.nn.Linear(num_classes * num_node_features, hidden_channels)
+
+        # Output is a score for each node
+        self.final = torch.nn.Linear(hidden_channels, num_classes)
+
+    def forward(self, x, edge_index, edge_weights, batch):
+        B = batch.unique().shape[0]
+        N = self.num_classes
+
+        # Flatten entire snapshot into one vector per graph
+        # x shape: (B*N, num_node_features) -> (B, N*num_node_features)
+        x = x.reshape(B, N * x.shape[1])
+
+        # Iterate over hidden layers
+        for i, layer in enumerate(self.layers):
+            x_res = x if i > 0 else self.input_proj(x)
+            x = layer(x)
+            x = self.banor[i](x)
+            x = self.activ[i](x)
+            x = F.dropout(x, p=self.dropout_rate, training=self.training)
+            x = x + x_res
+
+        # Final projection: (B, hidden_channels) -> (B, N)
+        x = self.final(x)
+
+        # Log-softmax over nodes
+        x = F.log_softmax(x, dim=1)
         return x
 
 # -----------------------------------------------------------

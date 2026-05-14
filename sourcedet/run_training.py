@@ -11,7 +11,7 @@ from subprocess import check_output
 from random import randint
 
 from .nwk import create_nwk
-from .model import MLP, DONG, SHAH, HADDAD, IGCN
+from .model import MLP, MLPGlobal, DONG, SHAH, HADDAD, IGCN
 from .utils import EarlyStopper, plot_train_valid_curves
 
 import sklearn.model_selection
@@ -242,6 +242,8 @@ if __name__ == "__main__":
 		model = HADDAD(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"], args.params["AGGREGATION"]).to(device)
 	elif model_name == "MLP":
 		model = MLP(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"]).to(device)
+	elif model_name == "MLPGLOBAL":
+		model = MLPGlobal(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"]).to(device)
 	elif model_name == "IGCN":
 		model = IGCN(args.params["LAYERS"], num_node_features, args.params["HIDDEN_CHANNELS"], n_nodes, args.params["DROPOUT_RATE"]).to(device)
 	else:
