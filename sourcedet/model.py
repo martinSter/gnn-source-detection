@@ -397,7 +397,7 @@ class MLP(torch.nn.Module):
 
         # Initialize lists for linear layers and activations.
         self.layers = torch.nn.ModuleList()
-        self.banor = torch.nn.ModuleList() # Batch normalization
+        #self.banor = torch.nn.ModuleList() # Batch normalization
         self.activ = torch.nn.ModuleList()
 
         # -----------------------------------------------------------------------
@@ -405,7 +405,7 @@ class MLP(torch.nn.Module):
         for l in range(self.num_layers):
             in_channels = num_node_features if l == 0 else hidden_channels
             self.layers.append(Linear(in_channels, hidden_channels))
-            self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
+            #self.banor.append(torch.nn.BatchNorm1d(hidden_channels))
             self.activ.append(torch.nn.ReLU())
 
         # -----------------------------------------------------------------------
@@ -417,7 +417,7 @@ class MLP(torch.nn.Module):
         # Iterate over hidden layers.
         for i, layer in enumerate(self.layers):
             x = layer(x)
-            x = self.banor[i](x)
+            #x = self.banor[i](x)
             x = self.activ[i](x)
             x = F.dropout(x, p=self.dropout_rate, training=self.training)
 
