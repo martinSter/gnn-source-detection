@@ -9,7 +9,7 @@ from sys import argv
 from subprocess import check_output
 import random
 
-from .model import DONG, SHAH, HADDAD, MLP, IGCN
+from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN
 from .evaluate import update, print_results
 from .benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, soft_margin, mcs_mean_field
 from .utils import log_sum_exp
@@ -192,6 +192,8 @@ if __name__ == "__main__":
 		model = HADDAD(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"], p["AGGREGATION"]).to(device)
 	elif model_name == "MLP":
 		model = MLP(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
+	elif model_name == "MLPGLOBAL":
+		model = MLPGlobal(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
 	elif model_name == "IGCN":
 		model = IGCN(p["LAYERS"], num_node_features, p["HIDDEN_CHANNELS"], n_nodes, p["DROPOUT_RATE"]).to(device)
 	else:
