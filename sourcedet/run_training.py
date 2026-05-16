@@ -34,6 +34,8 @@ if __name__ == "__main__":
 	parser.add_argument('--params', type=json.loads, required=True, help='input parameters')
 	# Third argument: seed to reproduce same training data for given epi. parameters/network
 	parser.add_argument('--seed', type=str,	required=True, help='seed')
+	# Fourth argument: optional name prefix for output directory
+	parser.add_argument('--run-name', type=str, default=None, help='Optional name prefix for output directory')
 
 	# Parse the arguments.
 	args = parser.parse_args()
@@ -48,7 +50,12 @@ if __name__ == "__main__":
 	model_name = args.params["MODEL"]
 
 	# Create a subdirectory for results and network file based on Linux timestamp.
-	dirname = 'data/results_' + model_name + '_' + str(int(time.time())) + str(randint(1000, 9999))
+	if args.run_name:
+		dirname = 'data/' + args.run_name + '_' + str(int(time.time())) + str(randint(1000, 9999))
+	else:
+		dirname = 'data/results_' + str(int(time.time())) + str(randint(1000, 9999))
+
+	# Make directory if it doesn't exist.
 	os.makedirs(dirname)
 
 	# Select device.

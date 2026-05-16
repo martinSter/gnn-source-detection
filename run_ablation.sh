@@ -1,8 +1,10 @@
 #!/bin/bash
 # Run with './run_ablation.sh'
 # -------- GENERAL CONFIGURATION --------
+# Used for log file naming
+NETWORK="karate"
 # Network config file
-NWK="nwk/karate.yaml"
+NWK="nwk/${NETWORK}.yaml"
 # Name of directory for log files
 LOG_DIR="run_logs"
 # Make the directory for log files
@@ -37,6 +39,7 @@ p = {
   'MODEL': 'SHAH',
   'BATCH_SIZE': 128,
   'BETA': 1.3,
+  'SIGMA': 0.0,
   'DROPOUT_RATE': $DROPOUT,
   'FEATURE_AUGMENTATION': False,
   'HIDDEN_CHANNELS': $HIDDEN,
@@ -61,7 +64,7 @@ print(json.dumps(p, indent=2))
   echo "Parameters:"
   echo "$PARAMS"
   echo "============================"
-  python3 -u -m sourcedet.run_training --nwk "$NWK" --params "$PARAMS" --seed "$SEED" 2>&1 | tee "$LOGFILE"
+  python3 -u -m sourcedet.run_training --nwk "$NWK" --params "$PARAMS" --seed "$SEED" --run-name "${MODEL}_${NETWORK}_${EXP_NAME}" 2>&1 | tee "$LOGFILE"
   echo "============================"
   echo "Done: $EXP_NAME"
   echo "============================"
