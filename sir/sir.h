@@ -24,6 +24,7 @@
 typedef struct GLOBALS {
 	// INPUT PARAMETERS
 	float beta; // infection rate
+	float sigma; // standard deviation for log-normal sampling of beta
 	// NETWORK SPECS
 	unsigned int n;
 	// OTHER GLOBALS

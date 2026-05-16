@@ -28,17 +28,21 @@ p = {
   'MODEL': '$MODEL',
   'BATCH_SIZE': 128,
   'BETA': 1.3,
+  'SIGMA': 1.0,
   'DROPOUT_RATE': 0.1,
   'FEATURE_AUGMENTATION': False,
-  'HIDDEN_CHANNELS': 128,
+  'HIDDEN_CHANNELS': 16,
   'LAYERS': 5,
   'LEARNING_RATE': 0.001,
   'NEPOCHS': 500,
   'NU': 1.0,
   'PATIENCE': 5,
-  'SIM_PER_SEED': 500,
+  'SIM_PER_SEED': 200,
   'T': 0.85,
-  'SAMPLED_T': False
+  'SAMPLED_T': False,
+  'BATCH_NORMALIZATION': True,
+  'SKIP': True,
+  'ACTIVATION': 'leaky_relu'
 }
 print(json.dumps(p, indent=2))
 ")

@@ -9,11 +9,11 @@ NODE *n;
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 // this routine does the bookkeeping for an infection event
 
-void infect (float T) {
+void infect (float T, float beta) {
     
     // me is the node that is getting infected (the top of the heap)
 	unsigned int i, you, me = g.heap[1];
-    // now is the me's current time (for the source it's 0.0)
+    // now is me's current time (for the source it's 0.0)
 	float t, now = n[me].time;
     
     // delete the root from the heap
@@ -24,10 +24,8 @@ void infect (float T) {
 	
     // get the recovery time of me
     // g.rexp contains random numbers drawn from an exponential distribution
-    // with rate g.beta and thus multiplying by g.beta produces random numbers
-    // drawn from an exponential distribution with rate 1
-    // (which is the recovery rate by default)
-	n[me].time += g.rexp[pcg_16()] * g.beta;
+    // with rate 1 (which is the recovery rate by default)
+	n[me].time += g.rexp[pcg_16()];
 	
     // update extinction time if necessary
     if (n[me].time > g.t) g.t = n[me].time;
@@ -41,9 +39,8 @@ void infect (float T) {
         you = n[me].nb[i];
 		// check if you has already been infected
         if (n[you].heap != I_OR_R) { // if you is S, you can be infected
-            // get the infection time
-			t = now + g.rexp[pcg_16()] * (1.0 / n[me].weights[i]);
-            //t = now + g.rexp[pcg_16()];
+            // get the infection time (weights are 1 if graph has no edge weights)
+			t = now + g.rexp[pcg_16()] / (beta * n[me].weights[i]);
             // if infection time t is smaller than me's recovery time AND
             // infection time t is smaller than a potential infection time by another neighbor AND
             // infection time t is smaller or equal to the time of inference (T)
@@ -66,7 +63,7 @@ void infect (float T) {
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 // this routine runs one SIR outbreak from a random seed node
 
-void sir (unsigned int source, float T, int8_t* states) {
+void sir (unsigned int source, float T, float beta, int8_t* states) {
 	unsigned int i;
 	
 	g.t = 0.0;
@@ -87,7 +84,7 @@ void sir (unsigned int source, float T, int8_t* states) {
 	g.heap[g.nheap = 1] = source;
 
 	// run the outbreak
-	while (g.nheap) infect(T);
+	while (g.nheap) infect(T, beta);
     
     // compute R0 of current run
     for (i = 0; i < g.n; i++) if (n[i].infby == source) g.r0++; 
@@ -121,17 +118,18 @@ int main (int argc, char *argv[]) {
 	FILE *fp;
 	
 	// just a help message
-	if (argc != 8) {
-		fprintf(stderr, "usage: ./sir [nwk file] [beta] [T] [samp_T] [sim_per_seed] [seed] [path]\n");
+	if (argc != 9) {
+		fprintf(stderr, "usage: ./sir [nwk file] [beta] [sigma] [T] [samp_T] [sim_per_seed] [seed] [path]\n");
 		return 1;
 	}
 
 	// read stuff
 	g.beta = atof(argv[2]);
-    g.T = atof(argv[3]);
-    g.samp_T = atoi(argv[4]);
-    sim_per_seed = atoi(argv[5]);
-	g.state = (uint64_t) strtoull(argv[6], NULL, 10);
+	g.sigma = atof(argv[3]);
+    g.T = atof(argv[4]);
+    g.samp_T = atoi(argv[5]);
+    sim_per_seed = atoi(argv[6]);
+	g.state = (uint64_t) strtoull(argv[7], NULL, 10);
 	 
 	// read network data file
 	fp = fopen(argv[1], "r");
@@ -150,8 +148,9 @@ int main (int argc, char *argv[]) {
         // based on the inverse probability transform, we can sample from
         // an exponential distribution with rate parameter g.beta with 
         // -ln(U)/g.beta with U being sampled from U(0,1)
-		g.rexp[i] = -log((i + 1.0) / 0x10000) / g.beta;
-        // this creates random samples of T, the upper bound is 4 * g.T
+		// however, to make beta variable, I now only compute the numerator -ln(U) here.
+		g.rexp[i] = -log((i + 1.0) / 0x10000);
+        // this creates uniform random samples of T, the upper bound is 4 * g.T
         g.rT[i] = 4 * g.T * ((i + 1.0) / 0x10000);
     }
 	
@@ -161,7 +160,7 @@ int main (int argc, char *argv[]) {
 	
 	// initialize string for filename
 	char fname1[100];
-	snprintf(fname1, sizeof(fname1), "%s%s", argv[7], "/states.bin");
+	snprintf(fname1, sizeof(fname1), "%s%s", argv[8], "/states.bin");
 	
 	// open output files
 	FILE *fS = fopen(fname1, "wb");
@@ -169,9 +168,15 @@ int main (int argc, char *argv[]) {
 	// run the simulations and summing for averages
 	for (i = 0; i < g.n; i++) {
         for (j = 0; j < sim_per_seed; j++) {
+			// sample log-normal with given mu and sigma
+			// using Box-Muller transform for the normal sample
+			float u1 = (pcg_16() + 1.0) / 0x10000;
+			float u2 = (pcg_16() + 1.0) / 0x10000;
+			float normal_sample = sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
+			float beta_sampled = exp(log(g.beta) + g.sigma * normal_sample);
             // start SIR process from source i
             // depending on g.samp_T we sample the observation time or we simply set it to g.T
-            if (g.samp_T == 1) sir(i, g.rT[pcg_16()], states); else sir(i, g.T, states);
+            if (g.samp_T == 1) sir(i, g.rT[pcg_16()], beta_sampled, states); else sir(i, g.T, beta_sampled, states);
 			// write states of current run to file
 			fwrite(states, sizeof(int8_t), g.n, fS);
 			// add true source to labels array and increment counter
@@ -186,7 +191,7 @@ int main (int argc, char *argv[]) {
     fclose(fS);
 	
 	// export labels
-	char fname2[100]; snprintf(fname2, sizeof(fname2), "%s%s", argv[7], "/labels.bin");
+	char fname2[100]; snprintf(fname2, sizeof(fname2), "%s%s", argv[8], "/labels.bin");
 	FILE *fL = fopen(fname2, "wb"); fwrite(labels, sizeof(unsigned int), g.n * sim_per_seed, fL); fclose(fL);
 
 	// make averages

@@ -124,7 +124,7 @@ if __name__ == "__main__":
 	# just provide a modified beta (beta = intended beta / nu) and T 
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
 	# the C code the value beta = 2/0.5 = 4.
-	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["T"] / args.params["NU"]), str(int(args.params["SAMPLED_T"])), str(args.params["SIM_PER_SEED"]), args.seed, dirname])
+	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["SIGMA"]), str(args.params["T"] / args.params["NU"]), str(int(args.params["SAMPLED_T"])), str(args.params["SIM_PER_SEED"]), args.seed, dirname])
 
 	# How much time has elapsed?
 	elapsed = time.perf_counter() - start_time
