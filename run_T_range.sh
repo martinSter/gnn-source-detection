@@ -20,7 +20,6 @@ MODEL="$1"
 
 # -------- GENERATE SEED --------
 SEED=$(od -An -N8 -tu8 < /dev/urandom | tr -d ' ')
-#SEED=17942923487261980178
 echo "Generated 64-bit seed: $SEED"
 
 # -------- VARIABLE PARAMETER --------
@@ -65,7 +64,7 @@ print(json.dumps(p, indent=2))
   echo "Parameters:"
   echo "$PARAMS"
   echo "============================"
-  python3 -u -m sourcedet.run_training --nwk "$NWK" --params "$PARAMS" --seed "$SEED" --run-name "${MODEL}_${NETWORK}_T${T}" \ 2>&1 | tee "$LOGFILE"
+  python3 -u -m sourcedet.run_training --nwk "$NWK" --params "$PARAMS" --seed "$SEED" --run-name "${MODEL}_${NETWORK}_T${T}" 2>&1 | tee "$LOGFILE"
   echo "============================"
   echo "Done: $MODEL | T: $T"
   echo "============================"
