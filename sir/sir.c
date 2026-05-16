@@ -170,10 +170,12 @@ int main (int argc, char *argv[]) {
         for (j = 0; j < sim_per_seed; j++) {
 			// sample log-normal with given mu and sigma
 			// using Box-Muller transform for the normal sample
-			float u1 = (pcg_16() + 1.0) / 0x10000;
-			float u2 = (pcg_16() + 1.0) / 0x10000;
-			float normal_sample = sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
-			float beta_sampled = exp(log(g.beta) + g.sigma * normal_sample);
+			double u1 = (pcg_32() + 1.0) / 4294967297.0;
+			double u2 = (pcg_32() + 1.0) / 4294967297.0;
+			double z = sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
+			// double mu = log(g.beta) - 0.5 * g.sigma * g.sigma; // this makes sure the mean remains constant.
+			double mu = log(g.beta); // this makes sure the median remains constant.
+			double beta_sampled = exp(mu + g.sigma * z);
             // start SIR process from source i
             // depending on g.samp_T we sample the observation time or we simply set it to g.T
             if (g.samp_T == 1) sir(i, g.rT[pcg_16()], beta_sampled, states); else sir(i, g.T, beta_sampled, states);
