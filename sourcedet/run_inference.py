@@ -3,9 +3,9 @@ import os
 import yaml
 import time
 import torch
+import argparse
 import numpy as np
 import networkx as nx
-from sys import argv
 from subprocess import check_output
 import random
 
@@ -29,13 +29,15 @@ RANDOM_SEED = 4253219522064423221
 
 if __name__ == "__main__":
 
-    # Check that number of arguments is correct.
-	if len(argv) != 2:
-		print('usage: python3 run_inference.py [data directory]')
-		exit()
+	parser = argparse.ArgumentParser()
+	parser.add_argument('dirname', type=str, help='Data directory name')
+	parser.add_argument('--beta', type=float, default=None, help='Override training beta')
+	parser.add_argument('--sigma', type=float, default=0.0, help='Sigma for log-normal beta sampling')
+	parser.add_argument('--methods', type=str, default='GNN,RANDOM,JORDAN,BETWEENNESS,SME,MCS', help='Comma-separated list of methods to run')
+	args = parser.parse_args()
 
 	# Path to data directory.
-	dirname = 'data/' + argv[1]
+	dirname = 'data/' + args.dirname
 
 	# Create a subdirectory for inference results.
 	os.makedirs(dirname + '/inference')
@@ -46,6 +48,19 @@ if __name__ == "__main__":
 	
 	# Get the model name from the parameters.
 	model_name = p["MODEL"]
+
+	# Set beta
+	if args.beta is not None:
+		BETA = args.beta
+		SIGMA = args.sigma
+		print(f"Using command line beta={BETA}, sigma={SIGMA} (overriding training beta={p['BETA']})")
+	else:
+		BETA = p["BETA"]
+		SIGMA = 0.0
+		print(f"Using training beta={BETA}")
+	
+	# Parse methods into a list
+	METHODS = [m.strip() for m in args.methods.split(',')]
 
 	# Select device.
 	device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -94,7 +109,7 @@ if __name__ == "__main__":
 	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide
 	# the C code the value beta = 2/0.5 = 4.
 	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
-	out = check_output(['sir/sir', dirname + '/graph.csv', str(p["BETA"] / p["NU"]), str(p["T"] / p["NU"]), str(0), str(SIM_PER_SEED), str(RANDOM_SEED), dirname + '/inference'])
+	out = check_output(['sir/sir', dirname + '/graph.csv', str(BETA / p["NU"]), str(SIGMA), str(p["T"] / p["NU"]), str(0), str(SIM_PER_SEED), str(RANDOM_SEED), dirname + '/inference'])
 
 	# Decode the C output (it's now only the avg. outbreaks size and R0).
 	a = out.decode().split('\n')
@@ -216,305 +231,321 @@ if __name__ == "__main__":
 	# =========================================================
 	# GNN -----------------------------------------------------
 
-	# Measure start time.
-	start_time = time.perf_counter()
+	if "GNN" in METHODS:
 
-	# Dictionary to store results in.
-	res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
+		# Measure start time.
+		start_time = time.perf_counter()
 
-	# Open txt file for results.
-	with open(dirname + '/inference/results_GNN.txt', 'w') as resfile:
-		# Iterate over data in test dataset to compute model predictions.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# Augment with additional features if setup is like that.
-			if p["FEATURE_AUGMENTATION"]:
-				states_current = torch.cat((states_current, features), dim=1)
-			# We need to get indices of susceptible nodes.
-			susceptible = (states_current[:,0] == 1.0)
-			# Move to device (GPU or CPU).
-			states_current = states_current.to(device)
-			batch = torch.zeros(n_nodes, dtype=torch.int64).to(device)
-			# Forward pass to compute model predictions.
-			out = model(states_current, edge_index, weights, batch)
-			# Output the (log-softmax) probability distribution.
-			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
-			# Set susceptible nodes to neg. infinity such that they
-			# are not considered as sources. We do not currently do
-			# that since GNN learns on its own that S nodes cannot be the source.
-			# out[:,susceptible] = -float('inf')
-			# Update evaluation measures in dict.
-			update(y[idx], G, out.cpu(), res_gnn, resfile)
+		# Dictionary to store results in.
+		res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
-	# How much time has elapsed?
-	elapsed = time.perf_counter() - start_time
+		# Open txt file for results.
+		with open(dirname + '/inference/results_GNN.txt', 'w') as resfile:
+			# Iterate over data in test dataset to compute model predictions.
+			for idx in range(n):
+				# Get the one-hot encoded states for the current test data point.
+				states_current = X[idx,:,:]
+				# Augment with additional features if setup is like that.
+				if p["FEATURE_AUGMENTATION"]:
+					states_current = torch.cat((states_current, features), dim=1)
+				# We need to get indices of susceptible nodes.
+				susceptible = (states_current[:,0] == 1.0)
+				# Move to device (GPU or CPU).
+				states_current = states_current.to(device)
+				batch = torch.zeros(n_nodes, dtype=torch.int64).to(device)
+				# Forward pass to compute model predictions.
+				out = model(states_current, edge_index, weights, batch)
+				# Output the (log-softmax) probability distribution.
+				resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
+				# Set susceptible nodes to neg. infinity such that they
+				# are not considered as sources. We do not currently do
+				# that since GNN learns on its own that S nodes cannot be the source.
+				# out[:,susceptible] = -float('inf')
+				# Update evaluation measures in dict.
+				update(y[idx], G, out.cpu(), res_gnn, resfile)
 
-	# Write to file.
-	with open(f"{dirname}/inference/times.txt", "w") as f:
-		f.write(f"Average (GNN): {elapsed / n}\n")
+		# How much time has elapsed?
+		elapsed = time.perf_counter() - start_time
 
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_gnn = {key: value/n for key, value in res_gnn.items()}
+		# Write to file.
+		with open(f"{dirname}/inference/times.txt", "w") as f:
+			f.write(f"Average (GNN): {elapsed / n}\n")
 
-	# Print results to console.
-	print('============================')
-	print(f'{model_name} RESULTS')
-	print_results(res_gnn)
-	print(f"Average time per inference run: {elapsed / n:.6f} seconds")
+		# Divide all values in results dict by size of test dataset (= averaging).
+		res_gnn = {key: value/n for key, value in res_gnn.items()}
+
+		# Print results to console.
+		print('============================')
+		print(f'{model_name} RESULTS')
+		print_results(res_gnn)
+		print(f"Average time per inference run: {elapsed / n:.6f} seconds")
 
 	# =========================================================
 	# RANDOM --------------------------------------------------
 
-	# Dictionary to store results in.
-	res_random = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	if "RANDOM" in METHODS:
 
-	# Open txt file for results.
-	with open(dirname + '/inference/results_RANDOM.txt', 'w') as resfile:
-		# Iterate over data in test dataset and apply random baseline.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of infection subgraph, such that we can randomly sample from it.
-			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-			# Initialize tensor of zeros.
-			out = torch.zeros(1, n_nodes)
-			# Set probability of a randomly chosen node of the inf. subgraph to 1.
-			out[:,random.choice(inf_rec)] = 1.0
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_random, resfile, distr=False)
+		# Dictionary to store results in.
+		res_random = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_random = {key: value/n for key, value in res_random.items()}
+		# Open txt file for results.
+		with open(dirname + '/inference/results_RANDOM.txt', 'w') as resfile:
+			# Iterate over data in test dataset and apply random baseline.
+			for idx in range(n):
+				# Get the one-hot encoded states for the current test data point.
+				states_current = X[idx,:,:]
+				# We need to get indices of infection subgraph, such that we can randomly sample from it.
+				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				# Initialize tensor of zeros.
+				out = torch.zeros(1, n_nodes)
+				# Set probability of a randomly chosen node of the inf. subgraph to 1.
+				out[:,random.choice(inf_rec)] = 1.0
+				# Update evaluation measures in dict.
+				update(y[idx], G, out, res_random, resfile, distr=False)
 
-	# Print results to console.
-	print('============================')
-	print('RANDOM RESULTS')
-	print_results(res_random, distr=False)
+		# Divide all values in results dict by size of test dataset (= averaging).
+		res_random = {key: value/n for key, value in res_random.items()}
+
+		# Print results to console.
+		print('============================')
+		print('RANDOM RESULTS')
+		print_results(res_random, distr=False)
 
 	# =========================================================
 	# JORDAN CENTER -------------------------------------------
 
-	# Dictionary to store results in.
-	res_jordan = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	if "JORDAN" in METHODS:
 
-	# Open txt file for results.
-	with open(dirname + '/inference/results_JORDAN.txt', 'w') as resfile:
-		# Iterate over data in test dataset and apply Jordan center method.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of infection subgraph for Jordan center method.
-			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-			# Apply Jordan center method (Zhu & Ying).
-			# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
-			out = jordan_center(G, inf_rec)
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_jordan, resfile, distr=False)
+		# Dictionary to store results in.
+		res_jordan = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_jordan = {key: value/n for key, value in res_jordan.items()}
+		# Open txt file for results.
+		with open(dirname + '/inference/results_JORDAN.txt', 'w') as resfile:
+			# Iterate over data in test dataset and apply Jordan center method.
+			for idx in range(n):
+				# Get the one-hot encoded states for the current test data point.
+				states_current = X[idx,:,:]
+				# We need to get indices of infection subgraph for Jordan center method.
+				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				# Apply Jordan center method (Zhu & Ying).
+				# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
+				out = jordan_center(G, inf_rec)
+				# Update evaluation measures in dict.
+				update(y[idx], G, out, res_jordan, resfile, distr=False)
 
-	# Print results to console.
-	print('============================')
-	print('JORDAN CENTER RESULTS')
-	print_results(res_jordan, distr=False)
+		# Divide all values in results dict by size of test dataset (= averaging).
+		res_jordan = {key: value/n for key, value in res_jordan.items()}
+
+		# Print results to console.
+		print('============================')
+		print('JORDAN CENTER RESULTS')
+		print_results(res_jordan, distr=False)
 
 	# =========================================================
 	# DEGREE CENTRALITY ---------------------------------------
 
-	# Dictionary to store results in.
-	res_degree = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	if "DEGREE" in METHODS:
 
-	# Open txt file for results.
-	with open(dirname + '/inference/results_DEGREE.txt', 'w') as resfile:
-		# Iterate over data in test dataset and apply Jordan center method.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of infection subgraph for this method.
-			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-			# Compute simple degree centrality values.
-			out = degree_center(G, inf_rec)
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_degree, resfile, distr=False)
+		# Dictionary to store results in.
+		res_degree = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_degree = {key: value/n for key, value in res_degree.items()}
+		# Open txt file for results.
+		with open(dirname + '/inference/results_DEGREE.txt', 'w') as resfile:
+			# Iterate over data in test dataset and apply Jordan center method.
+			for idx in range(n):
+				# Get the one-hot encoded states for the current test data point.
+				states_current = X[idx,:,:]
+				# We need to get indices of infection subgraph for this method.
+				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				# Compute simple degree centrality values.
+				out = degree_center(G, inf_rec)
+				# Update evaluation measures in dict.
+				update(y[idx], G, out, res_degree, resfile, distr=False)
 
-	# Print results to console.
-	print('============================')
-	print('DEGREE CENTRALITY RESULTS')
-	print_results(res_degree, distr=False)
+		# Divide all values in results dict by size of test dataset (= averaging).
+		res_degree = {key: value/n for key, value in res_degree.items()}
+
+		# Print results to console.
+		print('============================')
+		print('DEGREE CENTRALITY RESULTS')
+		print_results(res_degree, distr=False)
 
 	# =========================================================
 	# BETWEENNESS CENTRALITY ----------------------------------
 
-	# Dictionary to store results in.
-	res_btw = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	if "BETWEENNESS" in METHODS:
 
-	# Open txt file for results.
-	with open(dirname + '/inference/results_BETWEENNESS.txt', 'w') as resfile:
-		# Iterate over data in test dataset and apply Jordan center method.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of infection subgraph for this method.
-			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-			# Compute simple degree centrality values.
-			out = betweenness_center(G, inf_rec)
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_btw, resfile, distr=False)
+		# Dictionary to store results in.
+		res_btw = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_btw = {key: value/n for key, value in res_btw.items()}
+		# Open txt file for results.
+		with open(dirname + '/inference/results_BETWEENNESS.txt', 'w') as resfile:
+			# Iterate over data in test dataset and apply Jordan center method.
+			for idx in range(n):
+				# Get the one-hot encoded states for the current test data point.
+				states_current = X[idx,:,:]
+				# We need to get indices of infection subgraph for this method.
+				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				# Compute simple degree centrality values.
+				out = betweenness_center(G, inf_rec)
+				# Update evaluation measures in dict.
+				update(y[idx], G, out, res_btw, resfile, distr=False)
 
-	# Print results to console.
-	print('============================')
-	print('BETWEENNESS CENTRALITY RESULTS')
-	print_results(res_btw, distr=False)
+		# Divide all values in results dict by size of test dataset (= averaging).
+		res_btw = {key: value/n for key, value in res_btw.items()}
+
+		# Print results to console.
+		print('============================')
+		print('BETWEENNESS CENTRALITY RESULTS')
+		print_results(res_btw, distr=False)
 
 	# =========================================================
 	# CLOSENESS CENTRALITY ------------------------------------
 
-	# Dictionary to store results in.
-	res_cln = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
+	if "CLOSENESS" in METHODS:
 
-	# Open txt file for results.
-	with open(dirname + '/inference/results_CLOSENESS.txt', 'w') as resfile:
-		# Iterate over data in test dataset and apply Jordan center method.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of infection subgraph for this method.
-			inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-			# Compute simple degree centrality values.
-			out = closeness_center(G, inf_rec)
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_cln, resfile, distr=False)
+		# Dictionary to store results in.
+		res_cln = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
 
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_cln = {key: value/n for key, value in res_cln.items()}
+		# Open txt file for results.
+		with open(dirname + '/inference/results_CLOSENESS.txt', 'w') as resfile:
+			# Iterate over data in test dataset and apply Jordan center method.
+			for idx in range(n):
+				# Get the one-hot encoded states for the current test data point.
+				states_current = X[idx,:,:]
+				# We need to get indices of infection subgraph for this method.
+				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				# Compute simple degree centrality values.
+				out = closeness_center(G, inf_rec)
+				# Update evaluation measures in dict.
+				update(y[idx], G, out, res_cln, resfile, distr=False)
 
-	# Print results to console.
-	print('============================')
-	print('CLOSENESS CENTRALITY RESULTS')
-	print_results(res_cln, distr=False)
+		# Divide all values in results dict by size of test dataset (= averaging).
+		res_cln = {key: value/n for key, value in res_cln.items()}
+
+		# Print results to console.
+		print('============================')
+		print('CLOSENESS CENTRALITY RESULTS')
+		print_results(res_cln, distr=False)
 
 	# =========================================================
 	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
 
-	# Measure start time.
-	start_time = time.perf_counter()
+	if "SME" in METHODS:
 
-	# To speed up computations of SME, we already transform training data
-	# into a 2D tensor that encodes with (0/1) which nodes are infected and
-	# which are not. torch.select slices along the selected dimension (2)
-	# at the given index (0), which is the Susceptible slice. eq(0) sets all
-	# elements to True which are 0 (thus all non-susceptible nodes).
-	Xtrain_mask = Xtrain.select(2, 0).eq(0).to(torch.int32)
+		# Measure start time.
+		start_time = time.perf_counter()
 
-	# Similarly, to speed up the procedure, we compute the rowsums.
-	# This returns the number of infected and recovered nodes per training outbreak.
-	Xtrain_mask_sum = Xtrain_mask.sum(dim=1)
+		# To speed up computations of SME, we already transform training data
+		# into a 2D tensor that encodes with (0/1) which nodes are infected and
+		# which are not. torch.select slices along the selected dimension (2)
+		# at the given index (0), which is the Susceptible slice. eq(0) sets all
+		# elements to True which are 0 (thus all non-susceptible nodes).
+		Xtrain_mask = Xtrain.select(2, 0).eq(0).to(torch.int32)
 
-	# Possible hyperparamter values a^2.
-	a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)])
+		# Similarly, to speed up the procedure, we compute the rowsums.
+		# This returns the number of infected and recovered nodes per training outbreak.
+		Xtrain_mask_sum = Xtrain_mask.sum(dim=1)
 
-	# Dictionary to store results in.
-	res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
+		# Possible hyperparamter values a^2.
+		a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)])
 
-	# Open txt file for results.
-	with open(dirname + '/inference/results_SME.txt', 'w') as resfile:
-		# Iterate over data in test dataset to compute model predictions.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of susceptible nodes.
-			susceptible = (states_current[:,0] == 1.0)
-			# Run the soft margin estimator.
-			out = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_current.to('cpu'), a_sq)
-			# Output the log-likelihoods
-			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
-			# Set susceptible nodes to neg. infinity such that they
-			# are not considered as sources.
-			out[:,susceptible] = -float('inf')
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_sme, resfile)
+		# Dictionary to store results in.
+		res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
-	# How much time has elapsed?
-	elapsed = time.perf_counter() - start_time
+		# Open txt file for results.
+		with open(dirname + '/inference/results_SME.txt', 'w') as resfile:
+			# Iterate over data in test dataset to compute model predictions.
+			for idx in range(n):
+				# Get the one-hot encoded states for the current test data point.
+				states_current = X[idx,:,:]
+				# We need to get indices of susceptible nodes.
+				susceptible = (states_current[:,0] == 1.0)
+				# Run the soft margin estimator.
+				out = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_current.to('cpu'), a_sq)
+				# Output the log-likelihoods
+				resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
+				# Set susceptible nodes to neg. infinity such that they
+				# are not considered as sources.
+				out[:,susceptible] = -float('inf')
+				# Update evaluation measures in dict.
+				update(y[idx], G, out, res_sme, resfile)
 
-	# Write to file.
-	with open(f"{dirname}/inference/times.txt", "a") as f:
-		f.write(f"Average (SME): {elapsed / n}\n")
+		# How much time has elapsed?
+		elapsed = time.perf_counter() - start_time
 
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_sme = {key: value/n for key, value in res_sme.items()}
+		# Write to file.
+		with open(f"{dirname}/inference/times.txt", "a") as f:
+			f.write(f"Average (SME): {elapsed / n}\n")
 
-	# Print results to console.
-	print('============================')
-	print('SOFT MARGIN RESULTS')
-	print_results(res_sme)
-	print(f"Average time per inference run: {elapsed / n:.6f} seconds")
+		# Divide all values in results dict by size of test dataset (= averaging).
+		res_sme = {key: value/n for key, value in res_sme.items()}
+
+		# Print results to console.
+		print('============================')
+		print('SOFT MARGIN RESULTS')
+		print_results(res_sme)
+		print(f"Average time per inference run: {elapsed / n:.6f} seconds")
 
 	# =========================================================
 	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
 
-	# Measure start time.
-	start_time = time.perf_counter()
+	if "MCS" in METHODS:
 
-	# First store number of training examples and number of nodes.
-	n_sim, n_nodes, _ = Xtrain.shape
+		# Measure start time.
+		start_time = time.perf_counter()
 
-	# Here we compute the number of training examples per seed node.
-	n_per_node = int(n_sim / n_nodes)
+		# First store number of training examples and number of nodes.
+		n_sim, n_nodes, _ = Xtrain.shape
 
-	# Sum up counts per source node.
-	node_state_probs = Xtrain.view(n_nodes, n_per_node, n_nodes, 3).sum(dim=1)
-	# Add-1 smoothing.
-	# This is necessary for small samples as some nodes may never be observed in one
-	# of the states which would lead to a node state probability of 0.
-	node_state_probs += 1
-	# Subtract the 1 from diagonal of "susceptible" slice.
-	# Why? Cause the source nodes should have zero prob. of being susceptible.
-	node_state_probs[:, :, 0] -= torch.eye(n_nodes, device=node_state_probs.device)
-	# Normalize along last dimension to get probabilities.
-	node_state_probs = node_state_probs / node_state_probs.sum(dim=2, keepdim=True)
+		# Here we compute the number of training examples per seed node.
+		n_per_node = int(n_sim / n_nodes)
 
-	# Dictionary to store results in.
-	res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
+		# Sum up counts per source node.
+		node_state_probs = Xtrain.view(n_nodes, n_per_node, n_nodes, 3).sum(dim=1)
+		# Add-1 smoothing.
+		# This is necessary for small samples as some nodes may never be observed in one
+		# of the states which would lead to a node state probability of 0.
+		node_state_probs += 1
+		# Subtract the 1 from diagonal of "susceptible" slice.
+		# Why? Cause the source nodes should have zero prob. of being susceptible.
+		node_state_probs[:, :, 0] -= torch.eye(n_nodes, device=node_state_probs.device)
+		# Normalize along last dimension to get probabilities.
+		node_state_probs = node_state_probs / node_state_probs.sum(dim=2, keepdim=True)
 
-	# Open txt file for results.
-	with open(dirname + '/inference/results_MCS.txt', 'w') as resfile:
-		# Iterate over data in test dataset to compute model predictions.
-		for idx in range(n):
-			# Get the one-hot encoded states for the current test data point.
-			states_current = X[idx,:,:]
-			# We need to get indices of susceptible nodes.
-			susceptible = (states_current[:,0] == 1.0)
-			# Run the soft margin estimator.
-			out = mcs_mean_field(node_state_probs, states_current.to('cpu'))
-			# Output the log-likelihoods
-			resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
-			# Set susceptible nodes to neg. infinity such that they
-			# are not considered as sources.
-			out[:,susceptible] = -float('inf')
-			# Update evaluation measures in dict.
-			update(y[idx], G, out, res_mcs, resfile)
+		# Dictionary to store results in.
+		res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
-	# How much time has elapsed?
-	elapsed = time.perf_counter() - start_time
+		# Open txt file for results.
+		with open(dirname + '/inference/results_MCS.txt', 'w') as resfile:
+			# Iterate over data in test dataset to compute model predictions.
+			for idx in range(n):
+				# Get the one-hot encoded states for the current test data point.
+				states_current = X[idx,:,:]
+				# We need to get indices of susceptible nodes.
+				susceptible = (states_current[:,0] == 1.0)
+				# Run the soft margin estimator.
+				out = mcs_mean_field(node_state_probs, states_current.to('cpu'))
+				# Output the log-likelihoods
+				resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
+				# Set susceptible nodes to neg. infinity such that they
+				# are not considered as sources.
+				out[:,susceptible] = -float('inf')
+				# Update evaluation measures in dict.
+				update(y[idx], G, out, res_mcs, resfile)
 
-	# Write to file.
-	with open(f"{dirname}/inference/times.txt", "a") as f:
-		f.write(f"Average (MCMF): {elapsed / n}\n")
+		# How much time has elapsed?
+		elapsed = time.perf_counter() - start_time
 
-	# Divide all values in results dict by size of test dataset (= averaging).
-	res_mcs = {key: value/n for key, value in res_mcs.items()}
+		# Write to file.
+		with open(f"{dirname}/inference/times.txt", "a") as f:
+			f.write(f"Average (MCMF): {elapsed / n}\n")
 
-	# Print results to console.
-	print('============================')
-	print('MCS MEAN-FIELD RESULTS')
-	print_results(res_mcs)
-	print(f"Average time per inference run: {elapsed / n:.6f} seconds")
+		# Divide all values in results dict by size of test dataset (= averaging).
+		res_mcs = {key: value/n for key, value in res_mcs.items()}
+
+		# Print results to console.
+		print('============================')
+		print('MCS MEAN-FIELD RESULTS')
+		print_results(res_mcs)
+		print(f"Average time per inference run: {elapsed / n:.6f} seconds")
