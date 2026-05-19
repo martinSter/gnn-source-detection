@@ -104,7 +104,7 @@ if __name__ == "__main__":
 	# Transform adjacency info and edge weights into the format that PyG model expects.
 	if nwk_args["weights"]:
 		edge_index, weights, _ = from_networkx(G, group_edge_attrs="all")
-		edge_index, weights = edge_index[1], weights[1]
+		edge_index, weights = edge_index[1], weights[1].float()
 		# We save the weights
 		torch.save(weights, dirname + "/edge_weights.pt")
 	else:
