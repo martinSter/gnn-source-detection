@@ -1,5 +1,6 @@
 # Import libraries
 import os
+from torch_geometric.loader import DataLoader
 import yaml
 import time
 import torch
@@ -9,15 +10,17 @@ import networkx as nx
 from subprocess import check_output
 import random
 
-from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN
+from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN, ResistanceLoss
 from .evaluate import update, print_results
 from .benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, soft_margin, mcs_mean_field
-from .utils import log_sum_exp
 
 from torch_geometric.utils.convert import from_networkx
 
 # Number of test simulations per source node.
 SIM_PER_SEED = 100
+
+# Define batch size during inference. This is only relevant for the GNN method, other methods are not batched.
+batch_size = 128
 
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
@@ -228,6 +231,11 @@ if __name__ == "__main__":
 	# NOTE: we purposefully do NOT take the SIM_PER_SEED out of the dict p.
 	n = n_nodes * SIM_PER_SEED
 
+	# Precompute resistance matrix once for the graph.
+	# The graph never changes in our setting, so this is ok.
+	adj = torch.from_numpy(nx.to_numpy_array(G, weight=None))
+	resistance_criterion = ResistanceLoss(adj)
+
 	# =========================================================
 	# GNN -----------------------------------------------------
 
@@ -238,31 +246,50 @@ if __name__ == "__main__":
 
 		# Dictionary to store results in.
 		res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
+		
+		# Create a DataLoader for the test indices.
+		test_indices = torch.arange(n)
+		test_loader = DataLoader(test_indices, batch_size=batch_size, shuffle=False)
+		
+		# Function to efficiently make a batched edge_index for B graphs.
+		E = edge_index.size(1)
+		def make_batched_edge_index(B):
+			offsets = torch.arange(B, dtype=torch.long, device=edge_index.device) * n_nodes
+			offsets = offsets.repeat_interleave(E)
+			be = edge_index.repeat(1, B) + offsets.unsqueeze(0)
+			return be.to(device, non_blocking=True)
 
 		# Open txt file for results.
 		with open(dirname + '/inference/results_GNN.txt', 'w') as resfile:
-			# Iterate over data in test dataset to compute model predictions.
-			for idx in range(n):
-				# Get the one-hot encoded states for the current test data point.
-				states_current = X[idx,:,:]
-				# Augment with additional features if setup is like that.
-				if p["FEATURE_AUGMENTATION"]:
-					states_current = torch.cat((states_current, features), dim=1)
-				# We need to get indices of susceptible nodes.
-				susceptible = (states_current[:,0] == 1.0)
-				# Move to device (GPU or CPU).
-				states_current = states_current.to(device)
-				batch = torch.zeros(n_nodes, dtype=torch.int64).to(device)
-				# Forward pass to compute model predictions.
-				out = model(states_current, edge_index, weights, batch)
-				# Output the (log-softmax) probability distribution.
-				resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
-				# Set susceptible nodes to neg. infinity such that they
-				# are not considered as sources. We do not currently do
-				# that since GNN learns on its own that S nodes cannot be the source.
-				# out[:,susceptible] = -float('inf')
-				# Update evaluation measures in dict.
-				update(y[idx], G, out.cpu(), res_gnn, resfile)
+			model.eval()
+			with torch.no_grad():
+				for idx in test_loader:
+					# Get batch size (last batch may be smaller).
+					B = idx.size(0)
+					# Stack node feature matrices along the first dimension.
+					x = X[idx].reshape(B * n_nodes, 3)
+					# Augment with additional features if setup is like that.
+					if p["FEATURE_AUGMENTATION"]:
+						new_feat = torch.tensor(features * B).to(device)
+						x = torch.cat((x, new_feat), dim=1)
+					# Move to device.
+					x = x.to(device, non_blocking=True)
+					# Batched edge_index and batch vector.
+					batched_edge_index = make_batched_edge_index(B)
+					batch = torch.arange(B, dtype=torch.long).repeat_interleave(n_nodes).to(device)
+					# Batched edge weights.
+					batched_weights = torch.cat([weights] * B) if weights is not None else None
+					if batched_weights is not None:
+						batched_weights = batched_weights.to(device)
+					# Forward pass.
+					out = model(x, batched_edge_index, batched_weights, batch)
+					# Write output and update metrics per example.
+					# Note: this is not per batch, but per example within the batch, which is necessary for the update function.
+					for i in range(B):
+						pred = out[i].unsqueeze(0).cpu()
+						label = y[idx[i]]
+						resfile.write(', '.join(map(str, pred.flatten().tolist())) + '\n')
+						update(label, G, pred, res_gnn, resfile, resistance_criterion=resistance_criterion)
 
 		# How much time has elapsed?
 		elapsed = time.perf_counter() - start_time

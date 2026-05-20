@@ -83,11 +83,14 @@ def credible_set_size(predictions, level=0.9):
 	# Add 1 cause indexing starts at 0.
 	return mask.max(1, True).indices.item() + 1
 
-def scoring_rules(graph, predictions, true_source, method="brier", kappa=1):
+def scoring_rules(graph, predictions, true_source, method="brier", kappa=1, resistance_criterion=None):
 	# Make a copy of the tensor.
 	pred = predictions.detach().clone()
 	# Apply log-sum-exp trick.
 	pred_normalized = log_sum_exp(pred)
+	# Use precomputed resistance criterion if provided.
+	if method == "resistance" and resistance_criterion is not None:
+		return resistance_criterion(pred_normalized, true_source, log_softmax=False).item()
 	# Get the adjacency_matrix of the graph.
 	adjacency_matrix = nx.to_numpy_array(graph, weight=None)
 	# Set up the scoring rule.
@@ -119,7 +122,7 @@ def resistance_score(graph, predictions, true_source):
 	return criterion(pred_normalized, true_source, log_softmax=False)
 
 # Function to update all evaluation measures in a dict.
-def update(label, graph, predictions, results_dict, resfile, distr=True):
+def update(label, graph, predictions, results_dict, resfile, distr=True, resistance_criterion=None):
 	# Compute performance measures
 	t1 = int(top_k(predictions, label, 1))
 	t3 = int(top_k(predictions, label, 3))
@@ -131,7 +134,7 @@ def update(label, graph, predictions, results_dict, resfile, distr=True):
 		cs = credible_set_size(predictions, level=0.9)
 		sr1 = scoring_rules(graph, predictions, label, method="brier")
 		#sr2 = resistance_score(graph, predictions, label) # This was a temporary fix. Now, the implementation from propnetscore package is fast.
-		sr2 = scoring_rules(graph, predictions, label, method="resistance")
+		sr2 = scoring_rules(graph, predictions, label, method="resistance", resistance_criterion=resistance_criterion)
 	# Add results to file
 	if distr:
 		resfile.write("{}, {}, {}, {}, {}, {}, {}, {}\n".format(t1, t3, t5, ed, rr, cs, sr1, sr2))
