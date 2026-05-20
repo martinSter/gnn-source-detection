@@ -79,77 +79,80 @@ def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     # X.select(2, 0).eq(0).to(torch.int32)
     # As this is the same for every outbreak, taking this out of the function leads to a massive speedup.
     # X_mask_sum: similarly, taking the computation "m1_sum = mask1.sum(dim=1)" out of the function leads to a speedup.
-    # states_onehot: states of nodes one-hot encoded (test outbreak)
+    # states_onehot: (B, n_nodes, 3)
     # a_sq: convergence parameter a-squared (= a^2), it expects a 1d tensor (even if it is just one parameter value)
     # ======================================================
-    # First store number of training examples and number of nodes.
     n_sim, n_nodes = X_mask.shape
-    # Here we compute the number of training examples per seed node.
     n_per_node = int(n_sim / n_nodes)
-    # Here we get a tensor containing integers (0/1) that indicate infected and not infected nodes.
-    mask2 = states_onehot.select(1, 0).eq(0).to(torch.int32)
-    # The intersection is conveniently the inner product of the matrix and the vector.
-    inter = X_mask @ mask2
-    # For the union, we first compute the sum of the two masks row-wise.
-    m2_sum = mask2.sum()
-    # The union is then just the sum of the two sums minus the intersection.
-    union = X_mask_sum + m2_sum - inter
-    # Jaccard index.
-    out = inter / union
-    # The following few lines implement equation (3) in Antulov-Fantulin et al.
-    # paper. The part "/ a_sq[:, None]" makes sure that one can
-    # compute equation (3) for several a^2 values in one go.
-    out = torch.exp(-((out - 1).square())[None, :] / a_sq[:, None])
-    # Now we reshape out so that the last dimension batches the simulations per source node.
-    out = out.view(out.shape[0], n_nodes, n_per_node)
-    # This allows us to conveniently sum over that last dimension to compute the likelihoods.
+    B = states_onehot.shape[0] # Batch size
+    # mask2: (B, n_nodes) — one row per test example
+    mask2 = states_onehot.select(2, 0).eq(0).to(torch.int32)
+    # inter: (n_sim, B) — matrix multiply instead of loop
+    inter = X_mask @ mask2.T
+    # m2_sum: (B,)
+    m2_sum = mask2.sum(dim=1)
+    # union: (n_sim, B)
+    union = X_mask_sum[:, None] + m2_sum[None, :] - inter
+    # Jaccard: (n_sim, B)
+    jaccard = inter / union
+    # out: (n_a_sq, n_sim, B)
+    out = torch.exp(-((jaccard - 1).square())[None, :, :] / a_sq[:, None, None])
+    # Reshape to (n_a_sq, n_nodes, n_per_node, B) then sum over n_per_node
+    out = out.view(out.shape[0], n_nodes, n_per_node, B)
+    # output_n: (n_a_sq, n_nodes, B)
     output_n = out.sum(dim=2) / n_per_node
-    # In order to check convergence, we now sample 2n scenarios per source node by sampling
-    # with replacement. This is in line with Antulov-Fantulin et al.'s proposed procedure
-    # in Section 5 of the SI. For this, we first create the sampled indices.
-    indices = torch.randint(0, n_per_node, (2 * n_per_node,), device=out.device)
-    # Now we sample the outbreaks and again compute the likelihood.
-    output_2n = out[:, :, indices].sum(dim=2) / (2 * n_per_node)
-    # Keep only rows for which all nodes have still non-zero likelihoods.
-    mask = (output_n > 0).all(dim=1)
-    output_n = output_n[mask]
-    output_2n = output_2n[mask]
-    # To check convergence, we need the normalized probability distributions.
-    # First, we compute row sums.
-    row_sums = output_2n.sum(dim=1, keepdim=True)
-    # Normalize
-    output_2n_prob = output_2n / (row_sums + 1e-8)
-    # Same for output_n
-    row_sums = output_n.sum(dim=1, keepdim=True)
-    output_n_prob = output_n / (row_sums + 1e-8)
-    # Get the MAP nodes for each a^2 value in output_2n.
-    map_nodes = torch.argmax(output_2n_prob, dim=1)
-    # Get the probabilities of MAP nodes.
-    a1 = output_n_prob.gather(1, map_nodes.unsqueeze(1)).squeeze(1)
-    a2 = output_2n_prob.gather(1, map_nodes.unsqueeze(1)).squeeze(1)
-    # Find which a^2 values lead to convergence.
-    idxs = torch.nonzero(torch.abs(a1 - a2) <= 0.05, as_tuple=False).squeeze()
-    # Choose last index that still leads to convergence.
-    last_idx = idxs[-1].item() if idxs.numel() > 1 else 0
-    # Return log of the likelihood for last a^2 values that converges.
-    return torch.log(output_n[last_idx,...].unsqueeze(0))
 
-def mcs_mean_field(node_state_prob, states_onehot):
-    # node_state_prob: tensor with training data
-    # states_onehot: states of nodes one-hot encoded
+    # Convergence check: sample 2n scenarios
+    indices = torch.randint(0, n_per_node, (2 * n_per_node,), device=out.device)
+    output_2n = out[:, :, indices, :].sum(dim=2) / (2 * n_per_node)
+
+    # Process each example in the batch individually for convergence check
+    # (convergence may differ per example, so we keep this part per-example)
+    results = []
+    for b in range(B):
+        out_n_b = output_n[:, :, b]   # (n_a_sq, n_nodes)
+        out_2n_b = output_2n[:, :, b] # (n_a_sq, n_nodes)
+
+        mask = (out_n_b > 0).all(dim=1)
+        out_n_b = out_n_b[mask]
+        out_2n_b = out_2n_b[mask]
+
+        row_sums = out_2n_b.sum(dim=1, keepdim=True)
+        out_2n_prob = out_2n_b / (row_sums + 1e-8)
+        row_sums = out_n_b.sum(dim=1, keepdim=True)
+        out_n_prob = out_n_b / (row_sums + 1e-8)
+
+        map_nodes = torch.argmax(out_2n_prob, dim=1)
+        a1 = out_n_prob.gather(1, map_nodes.unsqueeze(1)).squeeze(1)
+        a2 = out_2n_prob.gather(1, map_nodes.unsqueeze(1)).squeeze(1)
+
+        idxs = torch.nonzero(torch.abs(a1 - a2) <= 0.05, as_tuple=False).squeeze()
+        last_idx = idxs[-1].item() if idxs.numel() > 1 else 0
+
+        results.append(torch.log(out_n_b[last_idx, :].unsqueeze(0)))
+
+    # Stack results: (B, 1, n_nodes)
+    return torch.stack(results, dim=0)
+
+def mcs_mean_field(node_state_probs, states_onehot):
+    # states_onehot_batch: (B, n_nodes, 3)
+    # node_state_probs: (n_nodes, n_nodes, 3)
     # ======================================================
-    # First store number of nodes.
-    n_nodes, _, _ = node_state_prob.shape
-    # This creates a mask to read out the node state prob. of the
-    # observed states.
-    mask = states_onehot.reshape((1, n_nodes, 3)).expand(n_nodes, n_nodes, 3)
-    # Now we select according to the mask and reshape properly.
-    out = torch.masked_select(node_state_prob, (mask == 1)).reshape((n_nodes, n_nodes))
-    # Finally, we sum up the log-prob across columns to get
-    # the log-likelihoods for all seed nodes.
-    out = torch.log(out).sum(dim=1)
-    # Return out but unsqueeze such that it is a row vector.
-    return out.unsqueeze(0)
+    n_nodes, _, _ = node_state_probs.shape
+    B = states_onehot.shape[0]
+
+    # mask: (B, n_nodes, n_nodes, 3)
+    mask = states_onehot.unsqueeze(1).expand(B, n_nodes, n_nodes, 3)
+    node_state_probs_exp = node_state_probs.unsqueeze(0).expand(B, n_nodes, n_nodes, 3)
+
+    # Select and reshape: (B, n_nodes, n_nodes)
+    out = torch.masked_select(node_state_probs_exp, (mask == 1)).reshape(B, n_nodes, n_nodes)
+
+    # Sum log-probs: (B, n_nodes)
+    out = torch.log(out).sum(dim=2)
+
+    # Return (B, 1, n_nodes)
+    return out.unsqueeze(1)
 
 def rozenshtein(G, infected):
     # G: NetworkX graph

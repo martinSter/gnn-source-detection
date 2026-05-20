@@ -480,23 +480,27 @@ if __name__ == "__main__":
 		# Dictionary to store results in.
 		res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
+		# Create a DataLoader for the test indices.
+		test_loader = DataLoader(torch.arange(n), batch_size=batch_size, shuffle=False)
+
 		# Open txt file for results.
 		with open(dirname + '/inference/results_SME.txt', 'w') as resfile:
-			# Iterate over data in test dataset to compute model predictions.
-			for idx in range(n):
-				# Get the one-hot encoded states for the current test data point.
-				states_current = X[idx,:,:]
-				# We need to get indices of susceptible nodes.
-				susceptible = (states_current[:,0] == 1.0)
-				# Run the soft margin estimator.
-				out = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_current.to('cpu'), a_sq)
-				# Output the log-likelihoods
-				resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
-				# Set susceptible nodes to neg. infinity such that they
-				# are not considered as sources.
-				out[:,susceptible] = -float('inf')
-				# Update evaluation measures in dict.
-				update(y[idx], G, out, res_sme, resfile)
+			for idx in test_loader:
+				# Get batch size
+				B = idx.size(0)
+            	# Stack test examples into a batch: (B, n_nodes, 3)
+				states_batch = X[idx].to('cpu')
+
+            	# Single batched call instead of B individual calls
+				outs = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_batch, a_sq) # outs: (B, 1, n_nodes)
+
+				# Use update function for each example separately.
+				for i in range(B):
+					out = outs[i]  # (1, n_nodes)
+					susceptible = (states_batch[i, :, 0] == 1.0)
+					resfile.write(', '.join(map(str, out.flatten().tolist())) + '\n')
+					out[:, susceptible] = -float('inf')
+					update(y[idx[i]], G, out, res_sme, resfile, resistance_criterion=resistance_criterion)
 
 		# How much time has elapsed?
 		elapsed = time.perf_counter() - start_time
@@ -543,23 +547,25 @@ if __name__ == "__main__":
 		# Dictionary to store results in.
 		res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
+		# Create a DataLoader for the test indices.
+		test_loader = DataLoader(torch.arange(n), batch_size=batch_size, shuffle=False)
+
 		# Open txt file for results.
 		with open(dirname + '/inference/results_MCS.txt', 'w') as resfile:
-			# Iterate over data in test dataset to compute model predictions.
-			for idx in range(n):
-				# Get the one-hot encoded states for the current test data point.
-				states_current = X[idx,:,:]
-				# We need to get indices of susceptible nodes.
-				susceptible = (states_current[:,0] == 1.0)
-				# Run the soft margin estimator.
-				out = mcs_mean_field(node_state_probs, states_current.to('cpu'))
-				# Output the log-likelihoods
-				resfile.write(', '.join(map(str, (i for i in out.flatten().tolist()))) + '\n')
-				# Set susceptible nodes to neg. infinity such that they
-				# are not considered as sources.
-				out[:,susceptible] = -float('inf')
-				# Update evaluation measures in dict.
-				update(y[idx], G, out, res_mcs, resfile)
+			for idx in test_loader:
+				B = idx.size(0)
+				# Stack test examples into a batch: (B, n_nodes, 3)
+				states_batch = X[idx].to('cpu')
+				# Single batched call instead of B individual calls
+				outs = mcs_mean_field(node_state_probs, states_batch)
+				# outs: (B, 1, n_nodes)
+
+				for i in range(B):
+					out = outs[i]  # (1, n_nodes)
+					susceptible = (states_batch[i, :, 0] == 1.0)
+					resfile.write(', '.join(map(str, out.flatten().tolist())) + '\n')
+					out[:, susceptible] = -float('inf')
+					update(y[idx[i]], G, out, res_mcs, resfile, resistance_criterion=resistance_criterion)
 
 		# How much time has elapsed?
 		elapsed = time.perf_counter() - start_time
