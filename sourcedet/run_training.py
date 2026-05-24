@@ -143,16 +143,18 @@ if __name__ == "__main__":
 	with open(f"{dirname}/times.txt", "w") as f:
 		f.write(f"Average: {elapsed / (n_nodes * args.params["SIM_PER_SEED"])}\n")
 
-	# Decode the C output (it's now only the avg. outbreaks size and R0).
+	# Decode the C output (it's now only the avg. outbreaks size and R0 as well as average sampled beta).
 	a = out.decode().split('\n')
 
-	# Print avg. outbreak size and R0 to console.
+	# Print avg. outbreak size and R0 and avg. beta to console.
 	# The average outbreak size is given in the first list element.
 	# The average R0 is given in the second list element.
+	# The average beta is given in the third list element.
 	# The last list element is always an empty string ('').
 	print('============================')
 	print(a[0])
 	print(a[1])
+	print(a[2])
 
 	# Load the binary files with states and labels.
 	X = np.fromfile(dirname + "/states.bin", dtype=np.int8).reshape(args.params["SIM_PER_SEED"] * n_nodes, n_nodes)

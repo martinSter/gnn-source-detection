@@ -161,6 +161,9 @@ int main (int argc, char *argv[]) {
 	// initialize string for filename
 	char fname1[100];
 	snprintf(fname1, sizeof(fname1), "%s%s", argv[8], "/states.bin");
+
+	// initialize a double so we can compute average beta below
+	double bs = 0;
 	
 	// open output files
 	FILE *fS = fopen(fname1, "wb");
@@ -176,6 +179,8 @@ int main (int argc, char *argv[]) {
 			// double mu = log(g.beta) - 0.5 * g.sigma * g.sigma; // this makes sure the mean remains constant.
 			double mu = log(g.beta); // this makes sure the median remains constant.
 			double beta_sampled = exp(mu + g.sigma * z);
+			// sum up sampled beta values
+			bs += beta_sampled;
             // start SIR process from source i
             // depending on g.samp_T we sample the observation time or we simply set it to g.T
             if (g.samp_T == 1) sir(i, g.rT[pcg_16()], beta_sampled, states); else sir(i, g.T, beta_sampled, states);
@@ -203,6 +208,7 @@ int main (int argc, char *argv[]) {
 	// print result
 	printf("Avg. outbreak size: %g\n", ss1);
     printf("Avg. R0: %g\n", ss2);
+	printf("Avg. sampled infection rate: %g\n", bs / (g.n * sim_per_seed));
 
 	// cleaning up
 	for (i = 0; i < g.n; i++) {
