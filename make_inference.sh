@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # -------- CONFIGURATION --------
-PARENT_DIR="."
+PARENT_DIR="KARATE"  # Change this to your desired parent directory under "data/"
 BASE_PATH="data/$PARENT_DIR"
 METHODS="GNN,RANDOM,JORDAN,BETWEENNESS,SME,MCS"
 # Optional: override beta and sigma (leave empty to use training beta)
