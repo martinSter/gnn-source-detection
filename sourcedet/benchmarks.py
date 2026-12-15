@@ -178,22 +178,17 @@ def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     # Stack results: (B, 1, n_nodes)
     return torch.stack(results, dim=0)
 
-def mcs_mean_field(node_state_probs, states_onehot):
-    # states_onehot_batch: (B, n_nodes, 3)
-    # node_state_probs: (n_nodes, n_nodes, 3)
+def mcs_mean_field(node_state_logprobs, states_onehot):
+    # node_state_logprobs: (n_nodes, n_nodes, 3), log-probability of each node (2nd dim.) being in
+    # each state (3rd dim.) given the source node (1st dim.)
+    # states_onehot: (B, n_nodes, 3)
     # ======================================================
-    n_nodes, _, _ = node_state_probs.shape
-    B = states_onehot.shape[0]
+    # For each possible source, we need to sum up the log-probabilities of the observed states.
+    # Since the states are one-hot encoded, this is a matrix product: (B, n_nodes*3) x (n_nodes*3, n_nodes).
+    out = states_onehot.flatten(1) @ node_state_logprobs.flatten(1).T
 
-    # mask: (B, n_nodes, n_nodes, 3)
-    mask = states_onehot.unsqueeze(1).expand(B, n_nodes, n_nodes, 3)
-    node_state_probs_exp = node_state_probs.unsqueeze(0).expand(B, n_nodes, n_nodes, 3)
-
-    # Select and reshape: (B, n_nodes, n_nodes)
-    out = torch.masked_select(node_state_probs_exp, (mask == 1)).reshape(B, n_nodes, n_nodes)
-
-    # Sum log-probs: (B, n_nodes)
-    out = torch.log(out).sum(dim=2)
+    # Susceptible nodes cannot be the source.
+    out = out.masked_fill(states_onehot[:, :, 0] == 1, -float('inf'))
 
     # Return (B, 1, n_nodes)
     return out.unsqueeze(1)

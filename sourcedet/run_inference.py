@@ -562,6 +562,10 @@ if __name__ == "__main__":
 		node_state_probs[:, :, 0] -= torch.eye(n_nodes, device=node_state_probs.device)
 		# Normalize along last dimension to get probabilities.
 		node_state_probs = node_state_probs / node_state_probs.sum(dim=2, keepdim=True)
+		# Log-probabilities. The zero probabilities from above (source node is susceptible) would
+		# give -inf, which cannot be used in a matrix product. We set them to 0 here, because
+		# mcs_mean_field() rules out susceptible nodes as sources anyway.
+		node_state_logprobs = torch.nan_to_num(torch.log(node_state_probs), neginf=0.0)
 
 		# How much time did the one-off preparations take?
 		setup_time = get_time() - start_time
@@ -584,7 +588,7 @@ if __name__ == "__main__":
 				# Stack test examples into a batch: (B, n_nodes, 3)
 				states_batch = one_hot_states(X[idx]).to('cpu')
 				# Single batched call instead of B individual calls
-				outs = mcs_mean_field(node_state_probs, states_batch)
+				outs = mcs_mean_field(node_state_logprobs, states_batch)
 				# outs: (B, 1, n_nodes)
 				# Add time spent on current batch.
 				elapsed += get_time() - start_time
