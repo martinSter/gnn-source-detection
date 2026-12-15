@@ -112,7 +112,7 @@ def closeness_center(G, infected):
 
 def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     # X_mask: tensor with training data that is already transformed as follows: 
-    # X.select(2, 0).eq(0).to(torch.int32)
+    # (X != 0).float(), i.e., 1 for infected or recovered nodes and 0 for susceptible nodes.
     # As this is the same for every outbreak, taking this out of the function leads to a massive speedup.
     # X_mask_sum: similarly, taking the computation "m1_sum = mask1.sum(dim=1)" out of the function leads to a speedup.
     # states_onehot: (B, n_nodes, 3)
@@ -122,7 +122,7 @@ def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     n_per_node = int(n_sim / n_nodes)
     B = states_onehot.shape[0] # Batch size
     # mask2: (B, n_nodes) — one row per test example
-    mask2 = states_onehot.select(2, 0).eq(0).to(torch.int32)
+    mask2 = states_onehot.select(2, 0).eq(0).float()
     # inter: (n_sim, B) — matrix multiply instead of loop
     inter = X_mask @ mask2.T
     # m2_sum: (B,)
@@ -131,16 +131,24 @@ def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     union = X_mask_sum[:, None] + m2_sum[None, :] - inter
     # Jaccard: (n_sim, B)
     jaccard = inter / union
-    # out: (n_a_sq, n_sim, B)
-    out = torch.exp(-((jaccard - 1).square())[None, :, :] / a_sq[:, None, None])
-    # Reshape to (n_a_sq, n_nodes, n_per_node, B) then sum over n_per_node
-    out = out.view(out.shape[0], n_nodes, n_per_node, B)
-    # output_n: (n_a_sq, n_nodes, B)
-    output_n = out.sum(dim=2) / n_per_node
+    # Squared distance from a perfect match: (n_sim, B)
+    sq_dist = (jaccard - 1).square()
 
     # Convergence check: sample 2n scenarios
-    indices = torch.randint(0, n_per_node, (2 * n_per_node,), device=out.device)
-    output_2n = out[:, :, indices, :].sum(dim=2) / (2 * n_per_node)
+    indices = torch.randint(0, n_per_node, (2 * n_per_node,), device=jaccard.device)
+    # Count how often each scenario was sampled (avoids copying the sampled values).
+    counts = torch.bincount(indices, minlength=n_per_node).to(jaccard.dtype)
+
+    # To save memory, we compute the averages for one value of a^2 at a time.
+    output_n, output_2n = [], []
+    for a in a_sq:
+        # Reshape to (n_nodes, n_per_node, B)
+        out = torch.exp(-sq_dist / a).view(n_nodes, n_per_node, B)
+        # Average over all scenarios and over the sampled scenarios: (n_nodes, B)
+        output_n.append(out.sum(dim=1) / n_per_node)
+        output_2n.append((counts @ out) / (2 * n_per_node))
+    # Both tensors: (n_a_sq, n_nodes, B)
+    output_n, output_2n = torch.stack(output_n), torch.stack(output_2n)
 
     # Process each example in the batch individually for convergence check
     # (convergence may differ per example, so we keep this part per-example)

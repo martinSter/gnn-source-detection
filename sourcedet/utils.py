@@ -14,6 +14,11 @@ def one_hot(size, index):
     one_hot_list[index] = 1
     return one_hot_list
 
+def one_hot_states(states):
+	# One-hot encode node states (0=S, 1=I, 2=R). We only do this for one batch at a time,
+	# since encoding all outbreaks at once needs a lot of memory for large networks.
+	return torch.nn.functional.one_hot(states.long(), num_classes=3).float()
+
 def log_sum_exp(distr):
 	# The predictions (distr) are on log-basis. Therefore, we apply
 	# the log-sum-exp trick here. For this we first get the max. value of the log-lik.

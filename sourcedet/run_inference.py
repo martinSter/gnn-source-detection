@@ -11,7 +11,7 @@ from subprocess import check_output
 
 from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN, ResistanceLoss
 from .evaluate import update, print_results
-from .utils import get_time
+from .utils import get_time, one_hot_states
 from .benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, soft_margin, mcs_mean_field
 
 from torch_geometric.utils.convert import from_networkx
@@ -140,17 +140,16 @@ if __name__ == "__main__":
 	X = np.fromfile(dirname + "/inference/states.bin", dtype=np.int8).reshape(SIM_PER_SEED * n_nodes, n_nodes)
 	y = np.fromfile(dirname + "/inference/labels.bin", dtype=np.int32)
 
-	# Convert states to a torch tensor.
-	X = torch.from_numpy(X).long()
-
-	# One-hot encode node states.
-	X = torch.nn.functional.one_hot(X, num_classes=3).float()
+	# Convert states to a torch tensor (1 byte per node state to save memory).
+	# The states are one-hot encoded later on for each batch separately.
+	X = torch.from_numpy(X)
 
 	# Truth values (sources) in torch format.
 	y = torch.from_numpy(y).long()
 
 	# Count number of simulation runs with only one infected node.
-	print(f'Number of sim. with only one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
+	# We use NumPy here since PyTorch would need much more memory for this.
+	print(f'Number of sim. with only one inf. node: {(np.count_nonzero(X.numpy(), axis=1) == 1).sum()}')
 
 	# Move tensors to GPU (if available), otherwise they are on CPU.
 	X = X.to(device)
@@ -167,11 +166,9 @@ if __name__ == "__main__":
 	# They are needed for SME and MCMF below.
 	Xtrain = np.fromfile(dirname + "/states.bin", dtype=np.int8).reshape(p["SIM_PER_SEED"] * n_nodes, n_nodes)
 
-	# Convert states to a torch tensor.
-	Xtrain = torch.from_numpy(Xtrain).long()
-
-	# One-hot encode node states.
-	Xtrain = torch.nn.functional.one_hot(Xtrain, num_classes=3).float()
+	# Convert states to a torch tensor (1 byte per node state to save memory).
+	# The states are one-hot encoded later on for each batch separately.
+	Xtrain = torch.from_numpy(Xtrain)
 
 	# =========================================================
 	# FEATURE AUGMENTATION ------------------------------------
@@ -289,7 +286,7 @@ if __name__ == "__main__":
 					# Get batch size (last batch may be smaller).
 					B = idx.size(0)
 					# Get node feature matrices: (batch_size, n_nodes, 3).
-					x = X[idx]
+					x = one_hot_states(X[idx])
 					# Augment with additional features if setup is like that.
 					if p["FEATURE_AUGMENTATION"]:
 						# Replicate the features for each snapshot and add them as new columns.
@@ -333,10 +330,10 @@ if __name__ == "__main__":
 		with open(dirname + '/inference/results_RANDOM.txt', 'w') as resfile:
 			# Iterate over data in test dataset and apply random baseline.
 			for idx in range(n):
-				# Get the one-hot encoded states for the current test data point.
-				states_current = X[idx,:,:]
+				# Get the node states for the current test data point.
+				states_current = X[idx]
 				# We need to get indices of infection subgraph, as only these nodes can be the source.
-				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				inf_rec = (states_current != 0).argwhere().flatten().tolist()
 				# Initialize tensor with neg. infinity values (susceptible nodes cannot be the source).
 				out = torch.full((1, n_nodes), -float('inf'))
 				# Assign the same score to all nodes of the inf. subgraph. The evaluation measures
@@ -365,10 +362,10 @@ if __name__ == "__main__":
 		with open(dirname + '/inference/results_JORDAN.txt', 'w') as resfile:
 			# Iterate over data in test dataset and apply Jordan center method.
 			for idx in range(n):
-				# Get the one-hot encoded states for the current test data point.
-				states_current = X[idx,:,:]
+				# Get the node states for the current test data point.
+				states_current = X[idx]
 				# We need to get indices of infection subgraph for Jordan center method.
-				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				inf_rec = (states_current != 0).argwhere().flatten().tolist()
 				# Apply Jordan center method (Zhu & Ying).
 				# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
 				out = jordan_center(adj_sparse, inf_rec)
@@ -395,10 +392,10 @@ if __name__ == "__main__":
 		with open(dirname + '/inference/results_DEGREE.txt', 'w') as resfile:
 			# Iterate over data in test dataset and apply Jordan center method.
 			for idx in range(n):
-				# Get the one-hot encoded states for the current test data point.
-				states_current = X[idx,:,:]
+				# Get the node states for the current test data point.
+				states_current = X[idx]
 				# We need to get indices of infection subgraph for this method.
-				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				inf_rec = (states_current != 0).argwhere().flatten().tolist()
 				# Compute simple degree centrality values.
 				out = degree_center(G, inf_rec)
 				# Update evaluation measures in dict.
@@ -424,10 +421,10 @@ if __name__ == "__main__":
 		with open(dirname + '/inference/results_BETWEENNESS.txt', 'w') as resfile:
 			# Iterate over data in test dataset and apply Jordan center method.
 			for idx in range(n):
-				# Get the one-hot encoded states for the current test data point.
-				states_current = X[idx,:,:]
+				# Get the node states for the current test data point.
+				states_current = X[idx]
 				# We need to get indices of infection subgraph for this method.
-				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				inf_rec = (states_current != 0).argwhere().flatten().tolist()
 				# Compute simple degree centrality values.
 				out = betweenness_center(adj_sparse, inf_rec)
 				# Update evaluation measures in dict.
@@ -453,10 +450,10 @@ if __name__ == "__main__":
 		with open(dirname + '/inference/results_CLOSENESS.txt', 'w') as resfile:
 			# Iterate over data in test dataset and apply Jordan center method.
 			for idx in range(n):
-				# Get the one-hot encoded states for the current test data point.
-				states_current = X[idx,:,:]
+				# Get the node states for the current test data point.
+				states_current = X[idx]
 				# We need to get indices of infection subgraph for this method.
-				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
+				inf_rec = (states_current != 0).argwhere().flatten().tolist()
 				# Compute simple degree centrality values.
 				out = closeness_center(G, inf_rec)
 				# Update evaluation measures in dict.
@@ -479,11 +476,9 @@ if __name__ == "__main__":
 		start_time = get_time()
 
 		# To speed up computations of SME, we already transform training data
-		# into a 2D tensor that encodes with (0/1) which nodes are infected and
-		# which are not. torch.select slices along the selected dimension (2)
-		# at the given index (0), which is the Susceptible slice. eq(0) sets all
-		# elements to True which are 0 (thus all non-susceptible nodes).
-		Xtrain_mask = Xtrain.select(2, 0).eq(0).to(torch.int32)
+		# into a 2D tensor that encodes with (0/1) which nodes are infected or
+		# recovered and which are not (state 0 = susceptible).
+		Xtrain_mask = (Xtrain != 0).float()
 
 		# Similarly, to speed up the procedure, we compute the rowsums.
 		# This returns the number of infected and recovered nodes per training outbreak.
@@ -512,7 +507,7 @@ if __name__ == "__main__":
 				# Get batch size
 				B = idx.size(0)
             	# Stack test examples into a batch: (B, n_nodes, 3)
-				states_batch = X[idx].to('cpu')
+				states_batch = one_hot_states(X[idx]).to('cpu')
 
             	# Single batched call instead of B individual calls
 				outs = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_batch, a_sq) # outs: (B, 1, n_nodes)
@@ -551,13 +546,13 @@ if __name__ == "__main__":
 		start_time = get_time()
 
 		# First store number of training examples and number of nodes.
-		n_sim, n_nodes, _ = Xtrain.shape
+		n_sim, n_nodes = Xtrain.shape
 
 		# Here we compute the number of training examples per seed node.
 		n_per_node = int(n_sim / n_nodes)
 
-		# Sum up counts per source node.
-		node_state_probs = Xtrain.view(n_nodes, n_per_node, n_nodes, 3).sum(dim=1)
+		# Sum up counts per source node (one source node at a time to save memory).
+		node_state_probs = torch.stack([one_hot_states(runs).sum(dim=0) for runs in Xtrain.split(n_per_node)])
 		# Add-1 smoothing.
 		# This is necessary for small samples as some nodes may never be observed in one
 		# of the states which would lead to a node state probability of 0.
@@ -587,7 +582,7 @@ if __name__ == "__main__":
 				start_time = get_time()
 				B = idx.size(0)
 				# Stack test examples into a batch: (B, n_nodes, 3)
-				states_batch = X[idx].to('cpu')
+				states_batch = one_hot_states(X[idx]).to('cpu')
 				# Single batched call instead of B individual calls
 				outs = mcs_mean_field(node_state_probs, states_batch)
 				# outs: (B, 1, n_nodes)

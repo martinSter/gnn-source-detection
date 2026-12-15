@@ -13,7 +13,7 @@ from random import randint
 
 from .nwk import create_nwk
 from .model import MLP, MLPGlobal, DONG, SHAH, HADDAD, IGCN
-from .utils import EarlyStopper, plot_train_valid_curves, get_time
+from .utils import EarlyStopper, plot_train_valid_curves, get_time, one_hot_states
 
 import sklearn.model_selection
 from torch.utils.data import DataLoader
@@ -164,17 +164,16 @@ if __name__ == "__main__":
 	X = np.fromfile(dirname + "/states.bin", dtype=np.int8).reshape(args.params["SIM_PER_SEED"] * n_nodes, n_nodes)
 	y = np.fromfile(dirname + "/labels.bin", dtype=np.int32)
 
-	# Convert states to a torch tensor.
-	X = torch.from_numpy(X).long()
-
-	# One-hot encode node states.
-	X = torch.nn.functional.one_hot(X, num_classes=3).float()
+	# Convert states to a torch tensor (1 byte per node state to save memory).
+	# The states are one-hot encoded later on for each batch separately.
+	X = torch.from_numpy(X)
 
 	# Truth values (sources) in torch format.
 	y = torch.from_numpy(y).long()
 
 	# Count number of simulation runs with only one infected node.
-	print(f'Number of sim. with only one inf. node: {(X[:,:,0].sum(dim=1) == n_nodes-1).sum()}')
+	# We use NumPy here since PyTorch would need much more memory for this.
+	print(f'Number of sim. with only one inf. node: {(np.count_nonzero(X.numpy(), axis=1) == 1).sum()}')
 
 	# =========================================================
 	# FEATURE AUGMENTATION ------------------------------------
@@ -289,7 +288,7 @@ if __name__ == "__main__":
 			# Get batch indices and add them to device.
 			idx = idx.to(device, non_blocking=True)
 			# Get node feature matrices: (batch_size, n_nodes, 3).
-			x = X[idx]
+			x = one_hot_states(X[idx])
 			# Feature augmentation if they have been provided.
 			if augment_feat is not None:
 				# Replicate the features for each snapshot and add them as new columns.
@@ -324,7 +323,7 @@ if __name__ == "__main__":
 				# Get batch indices and add them to device.
 				idx = idx.to(device, non_blocking=True)
 				# Get node feature matrices: (batch_size, n_nodes, 3).
-				x = X[idx]
+				x = one_hot_states(X[idx])
 				# Feature augmentation if they have been provided.
 				if augment_feat is not None:
 					# Replicate the features for each snapshot and add them as new columns.
