@@ -1,5 +1,6 @@
 # Import libraries
 import os
+import copy
 import yaml
 import time
 import argparse
@@ -427,7 +428,9 @@ if __name__ == "__main__":
 		# then save model weights in best_model_state.
 		if valid_res[1] < best_valid_loss:
 			best_valid_loss = valid_res[1]
-			best_model_state = model.state_dict()
+			# The deep copy is necessary because state_dict() only returns references to
+			# the weights, which would be overwritten by the subsequent epochs.
+			best_model_state = copy.deepcopy(model.state_dict())
 		# Checky if we stop training early.
 		if early_stopper.early_stop(valid_res[1]):
 			break

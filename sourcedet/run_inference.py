@@ -96,8 +96,16 @@ if __name__ == "__main__":
 	# Adjacency info in the format that PyG model expects.
 	edge_index = from_networkx(G).edge_index
 
-	# Import edge weights (or set them to None).
-	weights = torch.load(dirname + "/edge_weights.pt") if p["EDGE_WEIGHTS"] else None
+	# Get edge weights (or set them to None).
+	# We look them up in the edgelist rather than loading edge_weights.pt, because the
+	# latter follows the edge order of the training graph. The graph created above can
+	# have a different edge order and the weights must be aligned with edge_index.
+	if p["EDGE_WEIGHTS"]:
+		weight_lookup = {frozenset((e[0], e[1])): e[2] for e in edges}
+		# Same shape as during training: (number of directed edges, 1).
+		weights = torch.tensor([[weight_lookup[frozenset(uv)]] for uv in edge_index.T.tolist()], dtype=torch.float)
+	else:
+		weights = None
 
 	# =========================================================
 	# TEST DATA -----------------------------------------------
