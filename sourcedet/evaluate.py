@@ -47,9 +47,9 @@ def top_k(predictions, true_source, k=1):
 		# If all new node indices can be added without surpassing k, then do it.
 		if len(idx) <= (k - len(indices)):
 			indices.extend(idx.tolist())
-		# Otherwise, we randomly sample node indices so as to fill the list up to k.
+		# Otherwise, we randomly sample node indices (without replacement) so as to fill the list up to k.
 		else:
-			indices.extend(np.random.choice(idx, size=k-len(indices)))
+			indices.extend(np.random.choice(idx, size=k-len(indices), replace=False))
 		# Importantly, we now need to set all node indices already chosen to nan.
 		pred[:,indices] = float('nan')
 	# We return a boolean indicating whether the true source is in top-k or not.
