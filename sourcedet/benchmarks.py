@@ -114,19 +114,23 @@ def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     union = X_mask_sum[:, None] + m2_sum[None, :] - inter
     # Jaccard: (n_sim, B)
     jaccard = inter / union
+    # Free memory (these tensors are huge if there are many training simulations).
+    del inter, union
     # Squared distance from a perfect match: (n_sim, B)
     sq_dist = (jaccard - 1).square()
+    del jaccard
 
     # Convergence check: sample 2n scenarios
-    indices = torch.randint(0, n_per_node, (2 * n_per_node,), device=jaccard.device)
+    indices = torch.randint(0, n_per_node, (2 * n_per_node,), device=sq_dist.device)
     # Count how often each scenario was sampled (avoids copying the sampled values).
-    counts = torch.bincount(indices, minlength=n_per_node).to(jaccard.dtype)
+    counts = torch.bincount(indices, minlength=n_per_node).to(sq_dist.dtype)
 
     # To save memory, we compute the averages for one value of a^2 at a time.
     output_n, output_2n = [], []
     for a in a_sq:
         # Reshape to (n_nodes, n_per_node, B)
-        out = torch.exp(-sq_dist / a).view(n_nodes, n_per_node, B)
+        # (div_ and exp_ overwrite the tensor instead of creating new ones)
+        out = (-sq_dist).div_(a).exp_().view(n_nodes, n_per_node, B)
         # Average over all scenarios and over the sampled scenarios: (n_nodes, B)
         output_n.append(out.sum(dim=1) / n_per_node)
         output_2n.append((counts @ out) / (2 * n_per_node))

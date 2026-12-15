@@ -11,7 +11,7 @@ from subprocess import check_output
 
 from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN, ResistanceLoss
 from .evaluate import update, print_results
-from .utils import get_time, one_hot_states
+from .utils import get_time, get_device_name, one_hot_states
 from .benchmarks import jordan_center, degree_center, betweenness_center, soft_margin, mcs_mean_field
 
 from torch_geometric.utils.convert import from_networkx
@@ -23,7 +23,7 @@ SIM_PER_SEED = 100
 batch_size = 128
 
 # This makes sure that we always use the same test simulation runs.
-# At least for the same BETA and T values.
+# At least for the same BETA and T values. Can be changed with --test-seed.
 RANDOM_SEED = 4253219522064423221
 
 # All available methods (GNN stands for the trained model, no matter which one it is).
@@ -40,6 +40,7 @@ if __name__ == "__main__":
 	parser.add_argument('--beta', type=float, default=None, help='Override training beta')
 	parser.add_argument('--sigma', type=float, default=0.0, help='Sigma for log-normal beta sampling')
 	parser.add_argument('--methods', type=str, default='GNN,RANDOM,JORDAN,BETWEENNESS,SME,MCS', help='Comma-separated list of methods to run')
+	parser.add_argument('--test-seed', type=int, default=RANDOM_SEED, help='Seed for the test simulation runs (must differ from the training seed)')
 	args = parser.parse_args()
 
 	# Parse methods into a list and stop if there are any unknown methods.
@@ -51,15 +52,19 @@ if __name__ == "__main__":
 	# Path to data directory.
 	dirname = 'data/' + args.dirname
 
-	# Create a subdirectory for inference results.
-	os.makedirs(dirname + '/inference')
-
 	# Load parameters from YAML file.
 	with open(dirname + "/config.yaml", "r") as fp:
 		p = yaml.safe_load(fp)
 	
+	# The test outbreaks must not be the same as the ones used for training.
+	if args.test_seed == p.get("SEED"):
+		parser.error("The test seed must be different from the training seed.")
+
 	# Get the model name from the parameters.
 	model_name = p["MODEL"]
+
+	# Create a subdirectory for inference results.
+	os.makedirs(dirname + '/inference')
 
 	# Set beta
 	if args.beta is not None:
@@ -127,7 +132,7 @@ if __name__ == "__main__":
 	# with beta=2, nu=0.5, and T=3, we provide the C code the values
 	# beta = 2/0.5 = 4 and T = 3*0.5 = 1.5.
 	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
-	out = check_output(['sir/sir', dirname + '/graph.csv', str(BETA / p["NU"]), str(SIGMA), str(p["T"] * p["NU"]), str(0), str(SIM_PER_SEED), str(RANDOM_SEED), dirname + '/inference'])
+	out = check_output(['sir/sir', dirname + '/graph.csv', str(BETA / p["NU"]), str(SIGMA), str(p["T"] * p["NU"]), str(0), str(SIM_PER_SEED), str(args.test_seed), dirname + '/inference'])
 
 	# Decode the C output (it's now only the avg. outbreaks size and R0).
 	a = out.decode().split('\n')
@@ -597,3 +602,19 @@ if __name__ == "__main__":
 		print_results(res_mcs)
 		print(f"Average time per inference run: {elapsed / n:.6f} seconds")
 		print(f"One-off setup time: {setup_time:.6f} seconds")
+
+	# =========================================================
+	# SETTINGS ------------------------------------------------
+
+	# Write settings of the inference run to file. This needs to be the last step, since
+	# run_all.sh uses this file to check whether an inference run has been completed.
+	settings = {
+		"BETA": BETA,
+		"SIGMA": SIGMA,
+		"SIM_PER_SEED": SIM_PER_SEED,
+		"TEST_SEED": args.test_seed,
+		"METHODS": METHODS,
+		"DEVICE": get_device_name()
+	}
+	with open(dirname + '/inference/settings.yaml', 'w') as outfile:
+		yaml.dump(settings, outfile)

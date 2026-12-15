@@ -13,7 +13,7 @@ from random import randint
 
 from .nwk import create_nwk
 from .model import MLP, MLPGlobal, DONG, SHAH, HADDAD, IGCN
-from .utils import EarlyStopper, plot_train_valid_curves, get_time, one_hot_states
+from .utils import EarlyStopper, plot_train_valid_curves, get_time, get_device_name, one_hot_states
 
 import sklearn.model_selection
 from torch.utils.data import DataLoader
@@ -359,6 +359,10 @@ if __name__ == "__main__":
 	# Initialize two variables so we can restore model with best validation loss.
 	best_valid_loss = float('inf')
 	best_model_state = None
+	best_epoch = 0
+
+	# Measure start time of the entire training (incl. the evaluation after every epoch).
+	training_start = get_time()
 
 	print('============================')
 
@@ -391,9 +395,13 @@ if __name__ == "__main__":
 			# The deep copy is necessary because state_dict() only returns references to
 			# the weights, which would be overwritten by the subsequent epochs.
 			best_model_state = copy.deepcopy(model.state_dict())
+			best_epoch = epoch
 		# Checky if we stop training early.
 		if early_stopper.early_stop(valid_res[1]):
 			break
+
+	# How much time did the entire training take?
+	training_time = get_time() - training_start
 
 	print('============================')
 
@@ -413,3 +421,15 @@ if __name__ == "__main__":
 	# Write to file.
 	with open(f"{dirname}/times.txt", "a") as f:
 		f.write(f"Average: {avg_batch_time}, SEM: {sem_batch_time}\n")
+
+	# Write summary of the training run to file. This needs to be the last step, since
+	# run_all.sh uses this file to check whether a training run has been completed.
+	summary = {
+		"BEST_VALID_LOSS": float(best_valid_loss),
+		"BEST_EPOCH": best_epoch,
+		"EPOCHS": len(list_valid_res),
+		"TRAINING_TIME": float(training_time),
+		"DEVICE": get_device_name()
+	}
+	with open(dirname + '/training_summary.yaml', 'w') as outfile:
+		yaml.dump(summary, outfile)

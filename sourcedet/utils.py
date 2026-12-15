@@ -28,6 +28,10 @@ def get_time():
 		torch.cuda.synchronize()
 	return time.perf_counter()
 
+def get_device_name():
+	# Name of the GPU (if available) so that we can report the hardware together with run times.
+	return torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'
+
 class EarlyStopper:
     def __init__(self, patience=1, min_delta=0):
         self.patience = patience

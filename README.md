@@ -25,7 +25,21 @@ You need to do this on every machine, since the compiled program `sir/sir` is op
 
 To run the code, you first need to activate the virtual environment with `source .venv/bin/activate`.
 
-There are different options of how to run the training code. For every option, you can specify all crucial parameters in the corresponding bash script:
+To run all experiments for one network (training and inference), use `./run_all.sh <NETWORK>`. Example: `./run_all.sh karate`. It runs the following experiments one after the other:
+
+* `comparison`: all models and benchmarks with 10 seeds.
+* `ablation`: ablation study.
+* `detectability`: different durations $T$.
+* `scaling`: different numbers of training simulations $n$ (per node).
+* `sigma`: different levels of uncertainty $\sigma$ (around the true infection rate).
+
+All experiments other than the comparison are run for SHAH with 3 seeds. You can also run only some of the experiments, e.g., `./run_all.sh karate comparison sigma`. The parameters $\beta$ and $T$ of the networks as well as all other settings are specified in the script. The results are stored in `data/<NETWORK>/` and the console output in `run_logs/<NETWORK>/`. If the script is stopped or if a run fails, simply start it again: completed runs are skipped and incomplete runs are moved to `data/<NETWORK>/failed/`.
+
+For a given seed, all models are trained on the same simulations and evaluated on the same test simulations. This allows for paired comparisons of the models. Different seeds use different training and test simulations.
+
+To analyze the results, use `python3 -m sourcedet.run_analysis <NETWORK>`. This writes two files to `data/<NETWORK>/analysis/`: `summary.csv` with the means and 95% confidence intervals (t-distribution, over seeds) of all metrics and `tests.csv` with paired t-tests between the models (with Holm correction per metric). Nodes that are not infected are ruled out as sources for all methods and ties are resolved by using the expected value over all ways of breaking them.
+
+If you want to run the experiments separately, there are different options of how to run the training code. For every option, you can specify all crucial parameters in the corresponding bash script:
 
 * `./train_one_model.sh <MODEL> <N_RUNS>` if you just want to run training run for a given network and a given model. Example: `./train_one_model.sh SHAH 3`
 * `./train_all_models.sh` if you want to train all GNN-based models for a given network.
@@ -39,4 +53,4 @@ To run inference, you currently have two options:
 * You can call the inference python routine directly providing it with the path to a trained model (basically the output directory of the training run that is stored in `data/`). This is done by `python3 -u -m sourcedet.run_inference [name of data directory]`.
 * If you want to run inference for several trained models within a directory, you can use `./make_inference.sh`.
 
-With the option `--methods`, you can choose which methods are run, e.g., `--methods GNN,SME`. `GNN` stands for the trained model. The other available methods are `RANDOM`, `JORDAN`, `DEGREE`, `BETWEENNESS`, `SME`, and `MCS`. By default, all of them except `DEGREE` are run.
+With the option `--methods`, you can choose which methods are run, e.g., `--methods GNN,SME`. `GNN` stands for the trained model. The other available methods are `RANDOM`, `JORDAN`, `DEGREE`, `BETWEENNESS`, `SME`, and `MCS`. By default, all of them except `DEGREE` are run. With the option `--test-seed`, you can change the seed of the test simulations.
