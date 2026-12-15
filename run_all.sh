@@ -18,7 +18,7 @@ MAIN_MODEL="SHAH"
 TEST_SEED_OFFSET=1000
 
 # -------- CHECK ARGUMENTS --------
-ALL_EXPERIMENTS=(comparison ablation detectability scaling sigma)
+ALL_EXPERIMENTS=(comparison ablation detectability scaling sampled_T sigma)
 if [ -z "$1" ]; then
   echo "Usage: ./run_all.sh <NETWORK> [EXPERIMENTS]"
   echo "Available networks: karate, iceland, dolphin, fraternity, workplace, highschool2013"
@@ -211,6 +211,14 @@ run_scaling() {
     for VALUE in 50 5000 10000; do
       run scaling "sims_$VALUE" "$MAIN_MODEL" "$SEED" GNN,SME,MCS SIM_PER_SEED=$VALUE
     done
+  done
+}
+
+# Uncertainty about the duration T during training: T is sampled uniformly between 0 and 4T
+# (SME and MCS depend on it as well). The test simulations still use the fixed T.
+run_sampled_T() {
+  for SEED in $(seq 1 $N_SEEDS_OTHER); do
+    run sampled_T sampled_T "$MAIN_MODEL" "$SEED" GNN,SME,MCS SAMPLED_T=true
   done
 }
 

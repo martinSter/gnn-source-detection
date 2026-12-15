@@ -31,13 +31,22 @@ To run all experiments for one network (training and inference), use `./run_all.
 * `ablation`: ablation study.
 * `detectability`: different durations $T$.
 * `scaling`: different numbers of training simulations $n$ (per node).
+* `sampled_T`: $T$ is sampled uniformly between $0$ and $4T$ during training (GNN, SME, and MCS).
 * `sigma`: different levels of uncertainty $\sigma$ (around the true infection rate).
 
 All experiments other than the comparison are run for SHAH with 3 seeds. You can also run only some of the experiments, e.g., `./run_all.sh karate comparison sigma`. The parameters $\beta$ and $T$ of the networks as well as all other settings are specified in the script. The results are stored in `data/<NETWORK>/` and the console output in `run_logs/<NETWORK>/`. If the script is stopped or if a run fails, simply start it again: completed runs are skipped and incomplete runs are moved to `data/<NETWORK>/failed/`.
 
 For a given seed, all models are trained on the same simulations and evaluated on the same test simulations. This allows for paired comparisons of the models. Different seeds use different training and test simulations.
 
-To analyze the results, use `python3 -m sourcedet.run_analysis <NETWORK>`. This writes two files to `data/<NETWORK>/analysis/`: `summary.csv` with the means and 95% confidence intervals (t-distribution, over seeds) of all metrics and `tests.csv` with paired t-tests between the models (with Holm correction per metric). Nodes that are not infected are ruled out as sources for all methods and ties are resolved by using the expected value over all ways of breaking them.
+To generate all tables and figures for one network, use `python3 -m sourcedet.run_analysis <NETWORK>`. It writes the following files to `data/<NETWORK>/analysis/` (experiments without results are skipped):
+
+* `summary.csv`: means and 95% confidence intervals (t-distribution, over seeds) of all metrics for all experiments
+* `tests.csv`: paired t-tests between the models in the comparison (with Holm correction per metric)
+* `differences.csv`: paired differences to the standard setting for the ablation, scaling, sampled $T$, and $\sigma$ experiments
+* `table_comparison.tex` and `table_runtimes.tex`: LaTeX tables (they require the package `booktabs`)
+* `<NETWORK>_*.pdf`: all figures (see `sourcedet/figures.py`)
+
+Nodes that are not infected are ruled out as sources for all methods and ties are resolved by using the expected value over all ways of breaking them. The example figures show the first test outbreak of median size. Use `--example <INDEX>` to select another one. If several networks are provided, e.g., `python3 -m sourcedet.run_analysis karate iceland dolphin`, the script also writes a table with all networks and a Friedman test for the GNNs to `data/across_networks/`.
 
 If you want to run the experiments separately, there are different options of how to run the training code. For every option, you can specify all crucial parameters in the corresponding bash script:
 
