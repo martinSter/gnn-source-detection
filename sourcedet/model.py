@@ -10,8 +10,9 @@ from torch_geometric.nn.conv.gcn_conv import gcn_norm
 class ResistanceLoss(torch.nn.Module):
     def __init__(self, adjacency_matrix: torch.Tensor):
         super().__init__()
-        # Ensure adjacency is float tensor
-        self.adjacency_matrix = adjacency_matrix.float()
+        # Double precision is necessary here. With single precision, the resistance
+        # distances are wrong for large graphs (e.g., the power grid).
+        self.adjacency_matrix = adjacency_matrix.double()
         self.size = self.adjacency_matrix.shape[0]
 
         # Degree matrix (diagonal of row sums)
@@ -21,12 +22,12 @@ class ResistanceLoss(torch.nn.Module):
         # Laplacian
         self.laplacian = self.degree_matrix - self.adjacency_matrix
 
-        # Pseudo-inverse of Laplacian
-        self.laplacian_inv = torch.linalg.pinv(self.laplacian)
+        # Pseudo-inverse of Laplacian (which is symmetric)
+        self.laplacian_inv = torch.linalg.pinv(self.laplacian, hermitian=True)
 
-        # Resistance distance matrix
+        # Resistance distance matrix (in single precision as the predictions)
         diag = torch.diag(self.laplacian_inv)  # shape (size,)
-        self.resistance = diag[:, None] + diag[None, :] - 2 * self.laplacian_inv
+        self.resistance = (diag[:, None] + diag[None, :] - 2 * self.laplacian_inv).float()
 
     def forward(self, y_pred: torch.Tensor, y_true: torch.Tensor, log_softmax=True, reduction='mean'):
         
