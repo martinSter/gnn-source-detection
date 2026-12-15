@@ -8,8 +8,6 @@ import networkx as nx
 import propnetscore.node_selection as ns
 from scipy.stats import rankdata
 from .utils import log_sum_exp
-from .model import ResistanceLoss
-from functools import lru_cache
 
 def error_distance(graph, predictions, true_source):
 	# Make a copy of the tensor so we can modify it here.
@@ -109,19 +107,6 @@ def scoring_rules(graph, predictions, true_source, method="brier", kappa=1, resi
 		case _:
 			raise ValueError(f"Unknown method: {method}")
 
-@lru_cache(maxsize=1)
-def resistance_score(graph, predictions, true_source):
-	# Make a copy of the tensor.
-	pred = predictions.detach().clone()
-	# Apply log-sum-exp trick.
-	pred_normalized = log_sum_exp(pred)
-	# Get adjacency matrix in torch format.
-	adj = torch.from_numpy(nx.to_numpy_array(graph, weight=None))
-	# Initialize ResistanceLoss (it is cached after first time).
-	criterion = ResistanceLoss(adj)
-	# Return resistance score.
-	return criterion(pred_normalized, true_source, log_softmax=False)
-
 # Function to update all evaluation measures in a dict.
 def update(label, graph, predictions, results_dict, resfile, distr=True, resistance_criterion=None):
 	# Compute performance measures
@@ -134,7 +119,6 @@ def update(label, graph, predictions, results_dict, resfile, distr=True, resista
 	if distr:
 		cs = credible_set_size(predictions, level=0.9)
 		sr1 = scoring_rules(graph, predictions, label, method="brier")
-		#sr2 = resistance_score(graph, predictions, label) # This was a temporary fix. Now, the implementation from propnetscore package is fast.
 		sr2 = scoring_rules(graph, predictions, label, method="resistance", resistance_criterion=resistance_criterion)
 	# Add results to file
 	if distr:

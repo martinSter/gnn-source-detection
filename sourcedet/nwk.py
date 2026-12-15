@@ -2,13 +2,7 @@
 # Functions to import empirical networks or to generate synthetic networks
 # --------------------------------------------------------------------------
 
-import torch
 import networkx as nx
-from random import getrandbits
-from subprocess import Popen, PIPE, STDOUT
-
-def import_nwk (fname):
-    raise NotImplementedError
 
 def create_nwk (args):
     # Extract graph model from config

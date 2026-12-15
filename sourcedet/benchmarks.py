@@ -4,7 +4,6 @@
 
 import torch
 import numpy as np
-import networkx as nx
 
 def shortest_paths(adj):
     # adj: sparse adjacency matrix (SciPy CSR format) without weights
@@ -94,22 +93,6 @@ def betweenness_center(adj, infected):
     # Return out.
     return out
 
-def closeness_center(G, infected):
-    # G: NetworkX graph
-    # infected: list of infected nodes
-    # ======================================================
-    # Initialize a torch tensor with neg. infinity values.
-    # This makes sure the closeness centrality method gives the same output as GNN.
-    out = torch.ones(1, G.number_of_nodes()) * -float('inf')
-    # Get infected subgraph.
-    subg = G.subgraph(infected)
-    # Get shortest path lengths (spl) among nodes in infected subgraph.
-    cln_centralities = dict(nx.closeness_centrality(subg))
-    # Insert the degree values in out.
-    out[:,list(cln_centralities.keys())] = torch.FloatTensor(list(cln_centralities.values()))
-    # Return out.
-    return out
-
 def soft_margin(X_mask, X_mask_sum, states_onehot, a_sq):
     # X_mask: tensor with training data that is already transformed as follows: 
     # (X != 0).float(), i.e., 1 for infected or recovered nodes and 0 for susceptible nodes.
@@ -192,11 +175,3 @@ def mcs_mean_field(node_state_logprobs, states_onehot):
 
     # Return (B, 1, n_nodes)
     return out.unsqueeze(1)
-
-def rozenshtein(G, infected):
-    # G: NetworkX graph
-    # infected: list of infected nodes
-    # ======================================================
-    # Return out.
-    #return out
-    raise NotImplementedError

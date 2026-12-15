@@ -7,13 +7,6 @@ import torch
 import numpy as np
 import matplotlib.pyplot as plt
 
-def one_hot(size, index):
-    # Create a list of zeros with the given size
-    one_hot_list = [0] * size
-    # Set the value at the specified index to 1
-    one_hot_list[index] = 1
-    return one_hot_list
-
 def one_hot_states(states):
 	# One-hot encode node states (0=S, 1=I, 2=R). We only do this for one batch at a time,
 	# since encoding all outbreaks at once needs a lot of memory for large networks.

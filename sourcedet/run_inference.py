@@ -12,19 +12,22 @@ from subprocess import check_output
 from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN, ResistanceLoss
 from .evaluate import update, print_results
 from .utils import get_time, one_hot_states
-from .benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, soft_margin, mcs_mean_field
+from .benchmarks import jordan_center, degree_center, betweenness_center, soft_margin, mcs_mean_field
 
 from torch_geometric.utils.convert import from_networkx
 
 # Number of test simulations per source node.
 SIM_PER_SEED = 100
 
-# Define batch size during inference. This is only relevant for the GNN method, other methods are not batched.
+# Define batch size during inference. This is only relevant for GNN, SME, and MCS, other methods are not batched.
 batch_size = 128
 
 # This makes sure that we always use the same test simulation runs.
 # At least for the same BETA and T values.
 RANDOM_SEED = 4253219522064423221
+
+# All available methods (GNN stands for the trained model, no matter which one it is).
+ALL_METHODS = ["GNN", "RANDOM", "JORDAN", "DEGREE", "BETWEENNESS", "SME", "MCS"]
 
 # =========================================================
 # INFERENCE ROUTINE ---------------------------------------
@@ -38,6 +41,12 @@ if __name__ == "__main__":
 	parser.add_argument('--sigma', type=float, default=0.0, help='Sigma for log-normal beta sampling')
 	parser.add_argument('--methods', type=str, default='GNN,RANDOM,JORDAN,BETWEENNESS,SME,MCS', help='Comma-separated list of methods to run')
 	args = parser.parse_args()
+
+	# Parse methods into a list and stop if there are any unknown methods.
+	METHODS = [m.strip() for m in args.methods.split(',')]
+	unknown = [m for m in METHODS if m not in ALL_METHODS]
+	if unknown:
+		parser.error(f"Unknown method(s): {', '.join(unknown)}. Available methods: {', '.join(ALL_METHODS)}")
 
 	# Path to data directory.
 	dirname = 'data/' + args.dirname
@@ -62,9 +71,6 @@ if __name__ == "__main__":
 		SIGMA = 0.0
 		print(f"Using training beta={BETA}")
 	
-	# Parse methods into a list
-	METHODS = [m.strip() for m in args.methods.split(',')]
-
 	# Select device.
 	device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 	print(f"Using device: {device}")
@@ -367,7 +373,7 @@ if __name__ == "__main__":
 				# We need to get indices of infection subgraph for Jordan center method.
 				inf_rec = (states_current != 0).argwhere().flatten().tolist()
 				# Apply Jordan center method (Zhu & Ying).
-				# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
+				# With 'inf_rec' we provide the nodes of the infected subgraph.
 				out = jordan_center(adj_sparse, inf_rec)
 				# Update evaluation measures in dict.
 				update(y[idx], G, out, res_jordan, resfile, distr=False)
@@ -390,13 +396,13 @@ if __name__ == "__main__":
 
 		# Open txt file for results.
 		with open(dirname + '/inference/results_DEGREE.txt', 'w') as resfile:
-			# Iterate over data in test dataset and apply Jordan center method.
+			# Iterate over data in test dataset and apply degree centrality.
 			for idx in range(n):
 				# Get the node states for the current test data point.
 				states_current = X[idx]
 				# We need to get indices of infection subgraph for this method.
 				inf_rec = (states_current != 0).argwhere().flatten().tolist()
-				# Compute simple degree centrality values.
+				# Compute degree centrality values.
 				out = degree_center(G, inf_rec)
 				# Update evaluation measures in dict.
 				update(y[idx], G, out, res_degree, resfile, distr=False)
@@ -419,13 +425,13 @@ if __name__ == "__main__":
 
 		# Open txt file for results.
 		with open(dirname + '/inference/results_BETWEENNESS.txt', 'w') as resfile:
-			# Iterate over data in test dataset and apply Jordan center method.
+			# Iterate over data in test dataset and apply betweenness centrality.
 			for idx in range(n):
 				# Get the node states for the current test data point.
 				states_current = X[idx]
 				# We need to get indices of infection subgraph for this method.
 				inf_rec = (states_current != 0).argwhere().flatten().tolist()
-				# Compute simple degree centrality values.
+				# Compute betweenness centrality values.
 				out = betweenness_center(adj_sparse, inf_rec)
 				# Update evaluation measures in dict.
 				update(y[idx], G, out, res_btw, resfile, distr=False)
@@ -437,35 +443,6 @@ if __name__ == "__main__":
 		print('============================')
 		print('BETWEENNESS CENTRALITY RESULTS')
 		print_results(res_btw, distr=False)
-
-	# =========================================================
-	# CLOSENESS CENTRALITY ------------------------------------
-
-	if "CLOSENESS" in METHODS:
-
-		# Dictionary to store results in.
-		res_cln = dict.fromkeys(["top-1","top-3","top-5","aed","arr"], 0.0)
-
-		# Open txt file for results.
-		with open(dirname + '/inference/results_CLOSENESS.txt', 'w') as resfile:
-			# Iterate over data in test dataset and apply Jordan center method.
-			for idx in range(n):
-				# Get the node states for the current test data point.
-				states_current = X[idx]
-				# We need to get indices of infection subgraph for this method.
-				inf_rec = (states_current != 0).argwhere().flatten().tolist()
-				# Compute simple degree centrality values.
-				out = closeness_center(G, inf_rec)
-				# Update evaluation measures in dict.
-				update(y[idx], G, out, res_cln, resfile, distr=False)
-
-		# Divide all values in results dict by size of test dataset (= averaging).
-		res_cln = {key: value/n for key, value in res_cln.items()}
-
-		# Print results to console.
-		print('============================')
-		print('CLOSENESS CENTRALITY RESULTS')
-		print_results(res_cln, distr=False)
 
 	# =========================================================
 	# SOFT MARGIN ESTIMATOR (ANTULOV-FANTULIN ET AL.) ---------
