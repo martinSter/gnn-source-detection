@@ -34,6 +34,7 @@ if __name__ == "__main__":
 	# Second argument: JSON dict with parameters (both GNN architecture and epidemic)
 	parser.add_argument('--params', type=json.loads, required=True, help='input parameters')
 	# Third argument: seed to reproduce same training data for given epi. parameters/network
+	# as well as the same model training (initial weights, batch order, and dropout)
 	parser.add_argument('--seed', type=str,	required=True, help='seed')
 	# Fourth argument: optional name prefix for output directory
 	parser.add_argument('--run-name', type=str, default=None, help='Optional name prefix for output directory')
@@ -59,6 +60,9 @@ if __name__ == "__main__":
 	# Make directory if it doesn't exist.
 	os.makedirs(dirname)
 
+	# Set seed for PyTorch (initial weights, batch order, and dropout).
+	torch.manual_seed(int(args.seed))
+
 	# Select device.
 	device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 	print(f'Using device: {device}')
@@ -82,6 +86,9 @@ if __name__ == "__main__":
 	args.params["GRAPH"] = nwk_args["graph"]
 	args.params["EDGE_WEIGHTS"] = nwk_args["weights"]
 	args.params["GRAPH_SIZE"] = n_nodes
+
+	# Add seed as well so that the training run can be repeated.
+	args.params["SEED"] = int(args.seed)
 
 	# Export YAML file with import configuration parameters
 	# so that it can be imported during the inference phase.
