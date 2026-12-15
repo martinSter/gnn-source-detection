@@ -2,7 +2,6 @@
 import os
 from torch_geometric.loader import DataLoader
 import yaml
-import time
 import torch
 import argparse
 import numpy as np
@@ -11,6 +10,7 @@ from subprocess import check_output
 
 from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN, ResistanceLoss
 from .evaluate import update, print_results
+from .utils import get_time
 from .benchmarks import jordan_center, degree_center, betweenness_center, closeness_center, soft_margin, mcs_mean_field
 
 from torch_geometric.utils.convert import from_networkx
@@ -246,13 +246,18 @@ if __name__ == "__main__":
 	adj = torch.from_numpy(nx.to_numpy_array(G, weight=None))
 	resistance_criterion = ResistanceLoss(adj)
 
+	# NOTE on the timing of GNN, SME, and MCS: the average time per inference run only
+	# covers the preparation of the batches and the computation of the scores. It does
+	# not cover the evaluation measures and the writing of results to files. One-off
+	# preparations of the training data (SME and MCS) are reported separately.
+
 	# =========================================================
 	# GNN -----------------------------------------------------
 
 	if "GNN" in METHODS:
 
-		# Measure start time.
-		start_time = time.perf_counter()
+		# Initialize the time spent on inference (in seconds).
+		elapsed = 0.0
 
 		# Dictionary to store results in.
 		res_gnn = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
@@ -274,6 +279,8 @@ if __name__ == "__main__":
 			model.eval()
 			with torch.no_grad():
 				for idx in test_loader:
+					# Measure start time.
+					start_time = get_time()
 					# Get batch size (last batch may be smaller).
 					B = idx.size(0)
 					# Stack node feature matrices along the first dimension.
@@ -294,6 +301,8 @@ if __name__ == "__main__":
 						batched_weights = batched_weights.to(device)
 					# Forward pass.
 					out = model(x, batched_edge_index, batched_weights, batch)
+					# Add time spent on current batch.
+					elapsed += get_time() - start_time
 					# Write output and update metrics per example.
 					# Note: this is not per batch, but per example within the batch, which is necessary for the update function.
 					for i in range(B):
@@ -301,9 +310,6 @@ if __name__ == "__main__":
 						label = y[idx[i]]
 						resfile.write(', '.join(map(str, pred.flatten().tolist())) + '\n')
 						update(label, G, pred, res_gnn, resfile, resistance_criterion=resistance_criterion)
-
-		# How much time has elapsed?
-		elapsed = time.perf_counter() - start_time
 
 		# Write to file.
 		with open(f"{dirname}/inference/times.txt", "w") as f:
@@ -472,8 +478,8 @@ if __name__ == "__main__":
 
 	if "SME" in METHODS:
 
-		# Measure start time.
-		start_time = time.perf_counter()
+		# Measure start time of the one-off preparations.
+		start_time = get_time()
 
 		# To speed up computations of SME, we already transform training data
 		# into a 2D tensor that encodes with (0/1) which nodes are infected and
@@ -489,6 +495,12 @@ if __name__ == "__main__":
 		# Possible hyperparamter values a^2.
 		a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)])
 
+		# How much time did the one-off preparations take?
+		setup_time = get_time() - start_time
+
+		# Initialize the time spent on inference (in seconds).
+		elapsed = 0.0
+
 		# Dictionary to store results in.
 		res_sme = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
@@ -498,6 +510,8 @@ if __name__ == "__main__":
 		# Open txt file for results.
 		with open(dirname + '/inference/results_SME.txt', 'w') as resfile:
 			for idx in test_loader:
+				# Measure start time.
+				start_time = get_time()
 				# Get batch size
 				B = idx.size(0)
             	# Stack test examples into a batch: (B, n_nodes, 3)
@@ -505,6 +519,8 @@ if __name__ == "__main__":
 
             	# Single batched call instead of B individual calls
 				outs = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_batch, a_sq) # outs: (B, 1, n_nodes)
+				# Add time spent on current batch.
+				elapsed += get_time() - start_time
 
 				# Use update function for each example separately.
 				for i in range(B):
@@ -514,12 +530,10 @@ if __name__ == "__main__":
 					out[:, susceptible] = -float('inf')
 					update(y[idx[i]], G, out, res_sme, resfile, resistance_criterion=resistance_criterion)
 
-		# How much time has elapsed?
-		elapsed = time.perf_counter() - start_time
-
 		# Write to file.
 		with open(f"{dirname}/inference/times.txt", "a") as f:
 			f.write(f"Average (SME): {elapsed / n}\n")
+			f.write(f"Setup (SME): {setup_time}\n")
 
 		# Divide all values in results dict by size of test dataset (= averaging).
 		res_sme = {key: value/n for key, value in res_sme.items()}
@@ -529,14 +543,15 @@ if __name__ == "__main__":
 		print('SOFT MARGIN RESULTS')
 		print_results(res_sme)
 		print(f"Average time per inference run: {elapsed / n:.6f} seconds")
+		print(f"One-off setup time: {setup_time:.6f} seconds")
 
 	# =========================================================
 	# SIMULATION-BASED NODE PROBABILITIES (STERCHI ET AL.) ----
 
 	if "MCS" in METHODS:
 
-		# Measure start time.
-		start_time = time.perf_counter()
+		# Measure start time of the one-off preparations.
+		start_time = get_time()
 
 		# First store number of training examples and number of nodes.
 		n_sim, n_nodes, _ = Xtrain.shape
@@ -556,6 +571,12 @@ if __name__ == "__main__":
 		# Normalize along last dimension to get probabilities.
 		node_state_probs = node_state_probs / node_state_probs.sum(dim=2, keepdim=True)
 
+		# How much time did the one-off preparations take?
+		setup_time = get_time() - start_time
+
+		# Initialize the time spent on inference (in seconds).
+		elapsed = 0.0
+
 		# Dictionary to store results in.
 		res_mcs = dict.fromkeys(["top-1","top-3","top-5","aed","arr","css","sru1","sru2"], 0.0)
 
@@ -565,12 +586,16 @@ if __name__ == "__main__":
 		# Open txt file for results.
 		with open(dirname + '/inference/results_MCS.txt', 'w') as resfile:
 			for idx in test_loader:
+				# Measure start time.
+				start_time = get_time()
 				B = idx.size(0)
 				# Stack test examples into a batch: (B, n_nodes, 3)
 				states_batch = X[idx].to('cpu')
 				# Single batched call instead of B individual calls
 				outs = mcs_mean_field(node_state_probs, states_batch)
 				# outs: (B, 1, n_nodes)
+				# Add time spent on current batch.
+				elapsed += get_time() - start_time
 
 				for i in range(B):
 					out = outs[i]  # (1, n_nodes)
@@ -579,12 +604,10 @@ if __name__ == "__main__":
 					out[:, susceptible] = -float('inf')
 					update(y[idx[i]], G, out, res_mcs, resfile, resistance_criterion=resistance_criterion)
 
-		# How much time has elapsed?
-		elapsed = time.perf_counter() - start_time
-
 		# Write to file.
 		with open(f"{dirname}/inference/times.txt", "a") as f:
 			f.write(f"Average (MCMF): {elapsed / n}\n")
+			f.write(f"Setup (MCMF): {setup_time}\n")
 
 		# Divide all values in results dict by size of test dataset (= averaging).
 		res_mcs = {key: value/n for key, value in res_mcs.items()}
@@ -594,3 +617,4 @@ if __name__ == "__main__":
 		print('MCS MEAN-FIELD RESULTS')
 		print_results(res_mcs)
 		print(f"Average time per inference run: {elapsed / n:.6f} seconds")
+		print(f"One-off setup time: {setup_time:.6f} seconds")

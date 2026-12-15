@@ -2,6 +2,7 @@
 # Utility functions
 # --------------------------------------------------------------------------
 
+import time
 import torch
 import numpy as np
 import matplotlib.pyplot as plt
@@ -21,6 +22,13 @@ def log_sum_exp(distr):
 	distr_normalized = torch.exp(distr - (B + torch.log(torch.sum(torch.exp(distr - B)))))
 	# Return the normalized distribution.
 	return distr_normalized
+
+def get_time():
+	# Computations on the GPU run asynchronously, so we need to wait
+	# for them to finish before we read the clock.
+	if torch.cuda.is_available():
+		torch.cuda.synchronize()
+	return time.perf_counter()
 
 class EarlyStopper:
     def __init__(self, patience=1, min_delta=0):

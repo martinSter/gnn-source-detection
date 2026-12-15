@@ -13,7 +13,7 @@ from random import randint
 
 from .nwk import create_nwk
 from .model import MLP, MLPGlobal, DONG, SHAH, HADDAD, IGCN
-from .utils import EarlyStopper, plot_train_valid_curves
+from .utils import EarlyStopper, plot_train_valid_curves, get_time
 
 import sklearn.model_selection
 from torch.utils.data import DataLoader
@@ -287,7 +287,7 @@ if __name__ == "__main__":
 		# Iterate over the training batches.
 		for idx in loader:
 			# Measure start time.
-			start_time = time.perf_counter()
+			start_time = get_time()
 			# Get batch indices and add them to device.
 			idx = idx.to(device, non_blocking=True)
 			# Get the batch size (for the last one it may be smaller than what we set).
@@ -327,7 +327,7 @@ if __name__ == "__main__":
 			# Gradient descent step.
 			optimizer.step()
 			# Store time it took for current batch.
-			batch_times.append(time.perf_counter() - start_time)
+			batch_times.append(get_time() - start_time)
 		# Return the batch times.
 		return batch_times
 
