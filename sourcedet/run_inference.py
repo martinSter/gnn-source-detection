@@ -8,7 +8,6 @@ import argparse
 import numpy as np
 import networkx as nx
 from subprocess import check_output
-import random
 
 from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN, ResistanceLoss
 from .evaluate import update, print_results
@@ -333,12 +332,13 @@ if __name__ == "__main__":
 			for idx in range(n):
 				# Get the one-hot encoded states for the current test data point.
 				states_current = X[idx,:,:]
-				# We need to get indices of infection subgraph, such that we can randomly sample from it.
+				# We need to get indices of infection subgraph, as only these nodes can be the source.
 				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
-				# Initialize tensor of zeros.
-				out = torch.zeros(1, n_nodes)
-				# Set probability of a randomly chosen node of the inf. subgraph to 1.
-				out[:,random.choice(inf_rec)] = 1.0
+				# Initialize tensor with neg. infinity values (susceptible nodes cannot be the source).
+				out = torch.full((1, n_nodes), -float('inf'))
+				# Assign the same score to all nodes of the inf. subgraph. The evaluation measures
+				# break ties randomly (or use the average rank), as for the other baselines.
+				out[:,inf_rec] = 0.0
 				# Update evaluation measures in dict.
 				update(y[idx], G, out, res_random, resfile, distr=False)
 
