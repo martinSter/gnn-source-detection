@@ -1,3 +1,6 @@
+# The CPU builds of torch and torchvision (+cpu) are not on PyPI, so pip needs this extra index.
+# For a machine with a GPU: remove the next line and the "+cpu" suffixes below.
+--extra-index-url https://download.pytorch.org/whl/cpu
 aiohappyeyeballs==2.6.1
 aiohttp==3.13.0
 aiosignal==1.4.0
@@ -26,7 +29,6 @@ networkx==3.5
 numpy==2.3.4
 optuna==4.5.0
 packaging==25.0
-pathlib==1.0.1
 pillow==12.0.0
 propcache==0.4.1
 psutil==7.1.0

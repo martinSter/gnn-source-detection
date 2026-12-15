@@ -15,6 +15,8 @@ You need to set up a virtual environment. Here are the most important commands t
 
 The file `requirements.txt` is part of the repository and setting up the virtual env. should thus be fairly easy.
 
+Note that `pip freeze` overwrites `requirements.txt` and thereby removes the first three lines of the file (two comments and the `--extra-index-url` line). Without the `--extra-index-url` line, `pip` cannot find the CPU builds of PyTorch, so make sure to add these lines again afterwards. If you want to use a GPU, follow the instructions in the comment at the top of `requirements.txt` before installing.
+
 To run the code, you first need to activate the virtual environment with `source .venv/bin/activate`.
 
 There are different options of how to run the training code. For every option, you can specify all crucial parameters in the corresponding bash script:
