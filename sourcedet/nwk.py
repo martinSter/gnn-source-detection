@@ -55,8 +55,8 @@ def create_nwk (args):
                 lines = f.readlines()
             # Create the edge list
             elist = [tuple(map(int, line.strip().split())) for line in lines]
-            # Find the number of nodes based on edgelist
-            n_nodes = max(elist, key = lambda i : i)[0] + 1
+            # Find the number of nodes based on edgelist (highest node ID in either column)
+            n_nodes = max(max(u, v) for u, v in elist) + 1
             # Load weights if there are any
             if (args["weights"]):
                 with open('nwk/' + model.lower() + '_weights.csv') as f:
