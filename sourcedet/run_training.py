@@ -119,11 +119,6 @@ if __name__ == "__main__":
 		# If there are no edge weights, we set them to None
 		edge_index, weights = from_networkx(G).edge_index, None
 
-	# Here we store the second dimension of edge_index
-	# (which is twice the number of edges). This is used
-	# below to create the batched_edge_index tensor efficiently.
-	E = edge_index.size(1)
-
 	# =========================================================
 	# TRAINING DATA -------------------------------------------
 	# =========================================================
@@ -208,8 +203,8 @@ if __name__ == "__main__":
 	# number of input features when we initialize the model.
 	num_feat = len(features)
 
-	# Reshape new features.
-	features = list(zip(*features))
+	# Reshape new features: (n_nodes, num_feat).
+	features = torch.tensor(list(zip(*features))).to(device)
 
 	# =========================================================
 	# TRAIN-VALID SPLIT AND MINI-BATCHES ----------------------
@@ -236,8 +231,8 @@ if __name__ == "__main__":
 	# Create the mini-batches.
 	# Why do we create mini-batches for validation set too?
 	# Because we can then use the test() function for both the training and the validation set.
-	train_loader = DataLoader(train_indices, batch_size=args.params["BATCH_SIZE"], shuffle=True, pin_memory=pin_mem, num_workers=4)
-	valid_loader = DataLoader(valid_indices, batch_size=args.params["BATCH_SIZE"], shuffle=False, pin_memory=pin_mem, num_workers=4)
+	train_loader = DataLoader(train_indices, batch_size=args.params["BATCH_SIZE"], shuffle=True, pin_memory=pin_mem)
+	valid_loader = DataLoader(valid_indices, batch_size=args.params["BATCH_SIZE"], shuffle=False, pin_memory=pin_mem)
 
 	# Move X and y to device.
 	X = X.to(device)
@@ -267,6 +262,9 @@ if __name__ == "__main__":
 	else:
 		raise ValueError(f"Unknown model: {model_name}")
 
+	# Hand over the graph to the model (it is the same for all snapshots).
+	model.set_graph(edge_index.to(device), weights.to(device) if weights is not None else None)
+
 	# Print model to console.
 	print('============================')
 	print(model)
@@ -274,19 +272,12 @@ if __name__ == "__main__":
 	# Specify optimizer and learning rate.
 	optimizer = torch.optim.Adam(model.parameters(), lr=args.params["LEARNING_RATE"], weight_decay=5e-4)
 
-	# Function to efficiently make an edge_index object that represents B x graph.
-	def make_batched_edge_index(B):
-		offsets = torch.arange(B, dtype=torch.long, device=edge_index.device) * n_nodes
-		offsets = offsets.repeat_interleave(E)
-		be = edge_index.repeat(1, B) + offsets.unsqueeze(0)
-		return be.to(device, non_blocking=True)
-
 	# =========================================================
 	# TRAINING FUNCTIONS --------------------------------------
 	# =========================================================
 
 	# Training function.
-	def train(loader, weights, augment_feat=None):
+	def train(loader, augment_feat=None):
 		# Turn-on training mode.
 		model.train()
 		# Empty list to store times.
@@ -297,35 +288,16 @@ if __name__ == "__main__":
 			start_time = get_time()
 			# Get batch indices and add them to device.
 			idx = idx.to(device, non_blocking=True)
-			# Get the batch size (for the last one it may be smaller than what we set).
-			B = idx.size(0)
-			# Batched edge_index.
-			batched_edge_index = make_batched_edge_index(B)
-			# Stack node feature matrices along the first dimension.
-			x = X[idx].reshape(B * n_nodes, 3)
+			# Get node feature matrices: (batch_size, n_nodes, 3).
+			x = X[idx]
 			# Feature augmentation if they have been provided.
 			if augment_feat is not None:
-				# Replicate the features according to batch size (B).
-				new_feat = torch.tensor(augment_feat * B).to(device)
-				# Add features as new columns.
-				x = torch.cat((x, new_feat), dim=1)
-			# Add x to device.
-			x = x.to(device, non_blocking=True)
-			# Batched edge weights.
-			if weights is not None:
-				batched_weights = torch.cat([weights] * B)
-			# If no edge weights are used, we set them to None.
-			else:
-				batched_weights = None
-			# Batch vector assigning each node to specific training example, add to device.
-			batch = torch.arange(B, dtype=torch.long).repeat_interleave(n_nodes).to(device)
-			# Add weights to device if they exist.
-			if batched_weights is not None:
-				batched_weights = batched_weights.to(device)
+				# Replicate the features for each snapshot and add them as new columns.
+				x = torch.cat((x, augment_feat.expand(idx.size(0), -1, -1)), dim=2)
 			# Clear gradients.
 			optimizer.zero_grad()
 			# Perform a single forward pass.
-			out = model(x, batched_edge_index, batched_weights, batch)
+			out = model(x)
 			# Compute the loss.
 			loss = F.nll_loss(out, y[idx])
 			# loss = criterion(out, y[idx], reduction='sum')
@@ -339,7 +311,7 @@ if __name__ == "__main__":
 		return batch_times
 
 	# Test function.
-	def test(loader, weights, augment_feat=None):
+	def test(loader, augment_feat=None):
 		# Turn-off training mode for all layers where it is relevant.
 		model.eval()
 		# Initialize number of correct predictions and loss to 0.
@@ -351,33 +323,14 @@ if __name__ == "__main__":
 			for idx in loader:
 				# Get batch indices and add them to device.
 				idx = idx.to(device, non_blocking=True)
-				# Get the batch size (for the last one it may be smaller than what we set).
-				B = idx.size(0)
-				# Batched edge_index.
-				batched_edge_index = make_batched_edge_index(B)
-				# Stack node feature matrices along the first dimension.
-				x = X[idx].reshape(B * n_nodes, 3)
+				# Get node feature matrices: (batch_size, n_nodes, 3).
+				x = X[idx]
 				# Feature augmentation if they have been provided.
 				if augment_feat is not None:
-					# Replicate the features according to batch size (B).
-					new_feat = torch.tensor(augment_feat * B).to(device)
-					# Add features as new columns.
-					x = torch.cat((x, new_feat), dim=1)
-				# Add x to device.
-				x = x.to(device, non_blocking=True)
-				# Batched edge weights.
-				if weights is not None:
-					batched_weights = torch.cat([weights] * B)
-				# If no edge weights are used, we set them to None.
-				else:
-					batched_weights = None
-				# Batch vector assigning each node to specific training example, add to device.
-				batch = torch.arange(B, dtype=torch.long).repeat_interleave(n_nodes).to(device)
-				# Add weights to device if they exist.
-				if batched_weights is not None:
-					batched_weights = batched_weights.to(device)
+					# Replicate the features for each snapshot and add them as new columns.
+					x = torch.cat((x, augment_feat.expand(idx.size(0), -1, -1)), dim=2)
 				# Forward pass to compute model predictions.
-				out = model(x, batched_edge_index, batched_weights, batch)
+				out = model(x)
 				# Get the output class with highest probability.
 				pred = out.argmax(dim=1)
 				# Add number of correct predictions in current batch to 'correct'.
@@ -415,16 +368,16 @@ if __name__ == "__main__":
 		# Train depending on whether features are augmented or not.
 		if args.params["FEATURE_AUGMENTATION"]:
 			# Train model.
-			batch_times = train(train_loader, weights, features)
+			batch_times = train(train_loader, features)
 			# Compute accuracy on train and test.
-			train_res = test(train_loader, weights, features)
-			valid_res = test(valid_loader, weights, features)
+			train_res = test(train_loader, features)
+			valid_res = test(valid_loader, features)
 		else:
 			# Train model.
-			batch_times = train(train_loader, weights)
+			batch_times = train(train_loader)
 			# Compute accuracy on train and test.
-			train_res = test(train_loader, weights)
-			valid_res = test(valid_loader, weights)
+			train_res = test(train_loader)
+			valid_res = test(valid_loader)
 		# Store batch times in list.
 		all_batch_times.extend(batch_times)
 		# Append training and validation results to lists for plotting

@@ -1,8 +1,10 @@
 from sympy import deg
+import warnings
 import torch
 import torch.nn.functional as F
 from torch.nn import Linear
 from torch_geometric.nn import GCNConv, GraphConv, SAGEConv
+from torch_geometric.nn.conv.gcn_conv import gcn_norm
 
 # -----------------------------------------------------------
 class ResistanceLoss(torch.nn.Module):
@@ -197,7 +199,47 @@ class GNN(torch.nn.Module):
 		return x1
 
 # -----------------------------------------------------------
-class DONG(torch.nn.Module):
+# FAST MESSAGE PASSING
+#
+# All snapshots are observed on the same graph. Instead of building one large graph
+# with a copy of our graph for every snapshot in the batch, we store the graph as one
+# sparse matrix and do the message passing for all snapshots with one matrix product.
+# For this, node embeddings have dimensions (n_nodes, batch_size, hidden_channels).
+
+def make_adjacency(edge_index, edge_weights, n_nodes):
+	# Sparse matrix with rows = target nodes and columns = source nodes.
+	adj = torch.sparse_coo_tensor(edge_index.flip(0), edge_weights, (n_nodes, n_nodes)).coalesce()
+	# PyTorch warns that the CSR format is in beta state, which we ignore here.
+	with warnings.catch_warnings():
+		warnings.simplefilter("ignore")
+		return adj.to_sparse_csr()
+
+def make_gcn_adjacency(edge_index, edge_weights, n_nodes, add_self_loops):
+	# Same normalization as in GCNConv (the weights are set to 1 if there are none).
+	if edge_weights is not None:
+		edge_weights = edge_weights.view(-1)
+	edge_index, edge_weights = gcn_norm(edge_index, edge_weights, n_nodes, add_self_loops=add_self_loops)
+	return make_adjacency(edge_index, edge_weights, n_nodes)
+
+def propagate(adj, x):
+	# For every node, compute the weighted sum over the embeddings of its neighbors.
+	return (adj @ x.reshape(x.size(0), -1)).reshape(x.shape)
+
+def gcn_layer(conv, adj, x):
+	# Same computation as in GCNConv, using the weights stored in conv.
+	x = propagate(adj, conv.lin(x))
+	return x if conv.bias is None else x + conv.bias
+
+# -----------------------------------------------------------
+# Parent class of all models below.
+class SourceModel(torch.nn.Module):
+	# Needs to be called once before the model is used (the graph never changes).
+	# Models that do not use the graph (MLPs) do not need to do anything here.
+	def set_graph(self, edge_index, edge_weights):
+		pass
+
+# -----------------------------------------------------------
+class DONG(SourceModel):
 	def __init__(self, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
 		super(DONG, self).__init__()
 
@@ -234,19 +276,27 @@ class DONG(torch.nn.Module):
 		# Add final linear layer. Output channels must be 1.
 		self.final.append(Linear(hidden_channels, 1))
 
-	def forward(self, x, edge_index, edge_weights, batch):
+	def set_graph(self, edge_index, edge_weights):
+		# Not persistent, i.e., the matrix is not stored together with the model weights.
+		self.register_buffer('adj', make_gcn_adjacency(edge_index, edge_weights, self.num_classes, add_self_loops=True), persistent=False)
+
+	def forward(self, x):
+		# x: (batch_size, n_nodes, num_node_features)
+
+		# Nodes need to be in first dimension for message passing.
+		x = x.transpose(0, 1)
 
 		# Iterate over graph convolution layers.
 		for i, conv in enumerate(self.convs):
 			# Graph convolution
-			x = conv(x, edge_index, edge_weights)
+			x = gcn_layer(conv, self.adj, x)
 			# Activation
 			x = self.activ[i](x)
 			# Dropout
 			x = F.dropout(x, p=self.dropout_rate, training=self.training)
 
-		# Final layer
-		x = self.final(x).reshape((batch.unique().shape[0], self.num_classes))
+		# Final layer: (n_nodes, batch_size, 1) -> (batch_size, n_nodes)
+		x = self.final(x).squeeze(-1).T
 
 		# Log-softmax
 		x = F.log_softmax(x, dim=1)
@@ -254,7 +304,7 @@ class DONG(torch.nn.Module):
 		return x
 
 # -----------------------------------------------------------
-class SHAH(torch.nn.Module):
+class SHAH(SourceModel):
 	def __init__(self, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate, batch_norm=True, skip=True, activation='leaky_relu'):
 		super(SHAH, self).__init__()
 
@@ -310,22 +360,28 @@ class SHAH(torch.nn.Module):
 		# Add final linear layer. Output channels must be 1.
 		self.final.append(Linear(hidden_channels, 1))
 
-	def forward(self, x, edge_index, edge_weights, batch):
+	def set_graph(self, edge_index, edge_weights):
+		# Not persistent, i.e., the matrix is not stored together with the model weights.
+		self.register_buffer('adj', make_gcn_adjacency(edge_index, edge_weights, self.num_classes, add_self_loops=False), persistent=False)
+
+	def forward(self, x):
+		# x: (batch_size, n_nodes, num_node_features)
+
+		# Nodes need to be in first dimension for message passing.
+		x = x.transpose(0, 1)
 
 		# Initial layer
 		x = self.initial(x)
 
 		# Iterate over graph convolution layers.
-		# Note: this is different from preprocessing layers since we also
-		# need to pass edge_index here. Thus, we make this a bit more explicite.
 		for i, conv in enumerate(self.convs):
 			# Store input for skip connection
 			x_res = x
 			# Graph convolution
-			x = conv(x, edge_index, edge_weights)
-			# BatchNorm
+			x = gcn_layer(conv, self.adj, x)
+			# BatchNorm (over all nodes in all snapshots)
 			if self.batch_norm:
-				x = self.banor[i](x)
+				x = self.banor[i](x.flatten(0, 1)).reshape(x.shape)
 			# Activation
 			x = self.activ[i](x)
 			# Dropout
@@ -334,8 +390,8 @@ class SHAH(torch.nn.Module):
 			if self.skip:
 				x = x + x_res
 
-		# Final layer.
-		x = self.final(x).reshape((batch.unique().shape[0], self.num_classes))
+		# Final layer: (n_nodes, batch_size, 1) -> (batch_size, n_nodes)
+		x = self.final(x).squeeze(-1).T
 
 		# Log-softmax
 		x = F.log_softmax(x, dim=1)
@@ -343,7 +399,7 @@ class SHAH(torch.nn.Module):
 		return x
 
 # -----------------------------------------------------------
-class HADDAD(torch.nn.Module):
+class HADDAD(SourceModel):
 	def __init__(self, num_conv_layers, num_node_features, hidden_channels, num_classes, dropout_rate, aggr):
 		super(HADDAD, self).__init__()
 
@@ -375,7 +431,24 @@ class HADDAD(torch.nn.Module):
 			# ReLU activation
 			self.activ.append(torch.nn.ReLU())
 
-	def forward(self, x, edge_index, edge_weights, batch):
+	def set_graph(self, edge_index, edge_weights):
+		# Not persistent, i.e., the edges are not stored together with the model weights.
+		self.register_buffer('edge_index', edge_index, persistent=False)
+
+	# Function to efficiently make an edge_index object that represents B x graph.
+	def make_batched_edge_index(self, B):
+		offsets = torch.arange(B, dtype=torch.long, device=self.edge_index.device) * self.num_classes
+		offsets = offsets.repeat_interleave(self.edge_index.size(1))
+		return self.edge_index.repeat(1, B) + offsets.unsqueeze(0)
+
+	def forward(self, x):
+		# x: (batch_size, n_nodes, num_node_features)
+		B = x.size(0)
+
+		# The aggregation (e.g., max) cannot be written as a matrix product. Thus, we use
+		# the standard approach with one large graph that contains B copies of our graph.
+		edge_index = self.make_batched_edge_index(B)
+		x = x.flatten(0, 1)
 
 		# Iterate over graph convolution layers.
 		for i, conv in enumerate(self.convs):
@@ -389,7 +462,7 @@ class HADDAD(torch.nn.Module):
 				x = F.dropout(x, p=self.dropout_rate, training=self.training)
 
 		# Reshaping.
-		x = x.reshape((batch.unique().shape[0], self.num_classes))
+		x = x.reshape((B, self.num_classes))
 
 		# Log-softmax
 		x = F.log_softmax(x, dim=1)
@@ -397,7 +470,7 @@ class HADDAD(torch.nn.Module):
 		return x
 
 # -----------------------------------------------------------
-class MLP(torch.nn.Module):
+class MLP(SourceModel):
     def __init__(self, num_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
         super(MLP, self).__init__()
 
@@ -425,7 +498,8 @@ class MLP(torch.nn.Module):
         # FINAL LAYER
         self.final = torch.nn.Linear(hidden_channels, 1)
 
-    def forward(self, x, edge_index, edge_weights, batch):
+    def forward(self, x):
+        # x: (batch_size, n_nodes, num_node_features)
 
         # Iterate over hidden layers.
         for i, layer in enumerate(self.layers):
@@ -437,14 +511,14 @@ class MLP(torch.nn.Module):
         # Final projection.
         x = self.final(x)
 
-        # Reshape and log-softmax (same as GNN models).
-        x = x.reshape((batch.unique().shape[0], self.num_classes))
+        # Remove last dimension and log-softmax (same as GNN models).
+        x = x.squeeze(-1)
         x = F.log_softmax(x, dim=1)
 
         return x
 
 # -----------------------------------------------------------
-class MLPGlobal(torch.nn.Module):
+class MLPGlobal(SourceModel):
     def __init__(self, num_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
         super(MLPGlobal, self).__init__()
 
@@ -468,13 +542,10 @@ class MLPGlobal(torch.nn.Module):
         # Output is a score for each node
         self.final = torch.nn.Linear(hidden_channels, num_classes)
 
-    def forward(self, x, edge_index, edge_weights, batch):
-        B = batch.unique().shape[0]
-        N = self.num_classes
-
+    def forward(self, x):
         # Flatten entire snapshot into one vector per graph
-        # x shape: (B*N, num_node_features) -> (B, N*num_node_features)
-        x = x.reshape(B, N * x.shape[1])
+        # x shape: (B, N, num_node_features) -> (B, N*num_node_features)
+        x = x.flatten(1)
 
         # Iterate over hidden layers
         for i, layer in enumerate(self.layers):
@@ -506,31 +577,26 @@ class IGCNLayer(torch.nn.Module):
         self.mu = torch.nn.Parameter(torch.ones(9) + 0.01 * torch.randn(9))
         self.activation = torch.nn.LeakyReLU(negative_slope=0.01)
 
-    def forward(self, x, edge_index, node_states):
+    def forward(self, x, adj, deg, states):
         """
-        x:           Node feature matrix (N, hidden_channels)
-        edge_index:  Graph connectivity (2, E)
-        node_states: Integer vector (N,) where 0=S, 1=I, 2=R
+        x:      Node embeddings (n_nodes, batch_size, hidden_channels)
+        adj:    Sparse adjacency matrix without weights (n_nodes, n_nodes)
+        deg:    Node degrees (n_nodes, 1, 1)
+        states: One-hot encoded node states (n_nodes, batch_size, 3) with order S, I, R
         """
-        row, col = edge_index  # row=source, col=target nodes (this simply extracts the two rows of the edge_index tensor).
+        # Rows: state of source node, columns: state of target node (see order of mu above).
+        mu = self.mu.view(3, 3)
 
-        # State of source and target nodes per edge.
-        state_row = node_states[row]  # state of source node
-        state_col = node_states[col]  # state of target node
-
-        # Map (source_state, target_state) pair to mu index.
-        # With 3 states: index = source_state * 3 + target_state. If source is I(1) and target is R(2), then we have 3*1 + 2 = 5, so we use mu[5] for I->R edges.
-        edge_mu_idx = state_row * 3 + state_col  # values in {0, ..., 8}
-        edge_mu = self.mu[edge_mu_idx]
-
-        # Weighted message passing: aggregate neighbor features scaled by the appropriate mu.
+        # Weighted message passing: for each state s, we first sum up the embeddings of all
+        # neighbors in state s and then scale this sum by the mu that belongs to s and the
+        # state of the target node. 'states @ mu[s]' selects the right mu for each target node.
         out = torch.zeros_like(x)
-        out.scatter_add_(0, col.unsqueeze(1).expand(-1, x.size(1)), edge_mu.unsqueeze(1) * x[row])
+        for s in range(3):
+            messages = propagate(adj, x * states[:, :, s:s+1])
+            out = out + (states @ mu[s]).unsqueeze(-1) * messages
 
         # Normalize by node degree to prevent scale explosion.
-        deg = torch.zeros(x.size(0), device=x.device)
-        deg.scatter_add_(0, col, torch.ones_like(col, dtype=torch.float))
-        out = out / deg.clamp(min=1).unsqueeze(1)
+        out = out / deg
 
         # Add self-loop contribution (identity term).
         out = out + x
@@ -539,7 +605,7 @@ class IGCNLayer(torch.nn.Module):
         return out
 
 # -----------------------------------------------------------
-class IGCN(torch.nn.Module):
+class IGCN(SourceModel):
     def __init__(self, num_igcn_layers, num_node_features, hidden_channels, num_classes, dropout_rate):
         super(IGCN, self).__init__()
 
@@ -563,26 +629,41 @@ class IGCN(torch.nn.Module):
         # FINAL LAYER (FC projection to 1 output per node)
         self.final = torch.nn.Linear(hidden_channels, 1)
 
-    def forward(self, x, edge_index, edge_weights, batch):
+    def set_graph(self, edge_index, edge_weights):
+        # Not persistent, i.e., these tensors are not stored together with the model weights.
+        # Initial GCN layer: normalized adjacency matrix (using edge weights if there are any).
+        self.register_buffer('gcn_adj', make_gcn_adjacency(edge_index, edge_weights, self.num_classes, add_self_loops=True), persistent=False)
+        # IGCN layers: adjacency matrix without weights and node degrees.
+        ones = torch.ones(edge_index.size(1), device=edge_index.device)
+        self.register_buffer('adj', make_adjacency(edge_index, ones, self.num_classes), persistent=False)
+        deg = torch.zeros(self.num_classes, device=edge_index.device).scatter_add_(0, edge_index[1], ones)
+        # Prevent division by 0 for isolated nodes.
+        self.register_buffer('deg', deg.clamp(min=1).view(-1, 1, 1), persistent=False)
+
+    def forward(self, x):
+        # x: (batch_size, n_nodes, num_node_features)
+
+        # Nodes need to be in first dimension for message passing.
+        x = x.transpose(0, 1)
 
         # Extract node states from one-hot encoded features.
-        # x[:, 0:3] are the one-hot encoded S/I/R states (0=S, 1=I, 2=R).
-        node_states = x[:, 0:3].argmax(dim=1).long()
+        # x[:, :, 0:3] are the one-hot encoded S/I/R states (0=S, 1=I, 2=R).
+        states = x[:, :, 0:3]
 
         # Initial GCN layer.
-        x = self.initial_gcn(x, edge_index, edge_weights)
+        x = gcn_layer(self.initial_gcn, self.gcn_adj, x)
         x = self.initial_activation(x)
 
         # IGCN layers.
         for igcn in self.igcn_layers:
 			# They say: "we add a dropout layer after each IGCN layer".
             x = F.dropout(x, p=self.dropout_rate, training=self.training)
-            x = igcn(x, edge_index, node_states)
+            x = igcn(x, self.adj, self.deg, states)
 
         # Final layer
         x = self.final(x)
 
-        # Reshape and log-softmax (same as for other models).
-        x = x.reshape((batch.unique().shape[0], self.num_classes))
+        # (n_nodes, batch_size, 1) -> (batch_size, n_nodes) and log-softmax (same as for other models).
+        x = x.squeeze(-1).T
         x = F.log_softmax(x, dim=1)
         return x

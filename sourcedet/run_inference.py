@@ -249,12 +249,21 @@ if __name__ == "__main__":
 	# NOTE on the timing of GNN, SME, and MCS: the average time per inference run only
 	# covers the preparation of the batches and the computation of the scores. It does
 	# not cover the evaluation measures and the writing of results to files. One-off
-	# preparations of the training data (SME and MCS) are reported separately.
+	# preparations of the graph (GNN) or training data (SME and MCS) are reported separately.
 
 	# =========================================================
 	# GNN -----------------------------------------------------
 
 	if "GNN" in METHODS:
+
+		# Measure start time of the one-off preparations.
+		start_time = get_time()
+
+		# Hand over the graph to the model (it is the same for all snapshots).
+		model.set_graph(edge_index, weights)
+
+		# How much time did the one-off preparations take?
+		setup_time = get_time() - start_time
 
 		# Initialize the time spent on inference (in seconds).
 		elapsed = 0.0
@@ -266,14 +275,6 @@ if __name__ == "__main__":
 		test_indices = torch.arange(n)
 		test_loader = DataLoader(test_indices, batch_size=batch_size, shuffle=False)
 		
-		# Function to efficiently make a batched edge_index for B graphs.
-		E = edge_index.size(1)
-		def make_batched_edge_index(B):
-			offsets = torch.arange(B, dtype=torch.long, device=edge_index.device) * n_nodes
-			offsets = offsets.repeat_interleave(E)
-			be = edge_index.repeat(1, B) + offsets.unsqueeze(0)
-			return be.to(device, non_blocking=True)
-
 		# Open txt file for results.
 		with open(dirname + '/inference/results_GNN.txt', 'w') as resfile:
 			model.eval()
@@ -283,24 +284,14 @@ if __name__ == "__main__":
 					start_time = get_time()
 					# Get batch size (last batch may be smaller).
 					B = idx.size(0)
-					# Stack node feature matrices along the first dimension.
-					x = X[idx].reshape(B * n_nodes, 3)
+					# Get node feature matrices: (batch_size, n_nodes, 3).
+					x = X[idx]
 					# Augment with additional features if setup is like that.
 					if p["FEATURE_AUGMENTATION"]:
-						# Replicate the features according to batch size (B).
-						new_feat = features.repeat(B, 1)
-						x = torch.cat((x, new_feat), dim=1)
-					# Move to device.
-					x = x.to(device, non_blocking=True)
-					# Batched edge_index and batch vector.
-					batched_edge_index = make_batched_edge_index(B)
-					batch = torch.arange(B, dtype=torch.long).repeat_interleave(n_nodes).to(device)
-					# Batched edge weights.
-					batched_weights = torch.cat([weights] * B) if weights is not None else None
-					if batched_weights is not None:
-						batched_weights = batched_weights.to(device)
+						# Replicate the features for each snapshot and add them as new columns.
+						x = torch.cat((x, features.expand(B, -1, -1)), dim=2)
 					# Forward pass.
-					out = model(x, batched_edge_index, batched_weights, batch)
+					out = model(x)
 					# Add time spent on current batch.
 					elapsed += get_time() - start_time
 					# Write output and update metrics per example.
@@ -314,6 +305,7 @@ if __name__ == "__main__":
 		# Write to file.
 		with open(f"{dirname}/inference/times.txt", "w") as f:
 			f.write(f"Average (GNN): {elapsed / n}\n")
+			f.write(f"Setup (GNN): {setup_time}\n")
 
 		# Divide all values in results dict by size of test dataset (= averaging).
 		res_gnn = {key: value/n for key, value in res_gnn.items()}
@@ -323,6 +315,7 @@ if __name__ == "__main__":
 		print(f'{model_name} RESULTS')
 		print_results(res_gnn)
 		print(f"Average time per inference run: {elapsed / n:.6f} seconds")
+		print(f"One-off setup time: {setup_time:.6f} seconds")
 
 	# =========================================================
 	# RANDOM --------------------------------------------------
