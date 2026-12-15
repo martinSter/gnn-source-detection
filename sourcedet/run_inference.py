@@ -117,10 +117,11 @@ if __name__ == "__main__":
 	# recovery. The recovery rate is by default set to 1 and we only need to
 	# provide the infection rate beta. For a different recovery rate nu, we can
 	# just provide a modified beta (beta = intended beta / nu) and T
-	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide
-	# the C code the value beta = 2/0.5 = 4.
+	# (T = intended T * nu, since time is measured in units of 1/nu). For example,
+	# with beta=2, nu=0.5, and T=3, we provide the C code the values
+	# beta = 2/0.5 = 4 and T = 3*0.5 = 1.5.
 	# IMPORTANT: we purposefully do NOT take the SIM_PER_SEED out of the dict p!
-	out = check_output(['sir/sir', dirname + '/graph.csv', str(BETA / p["NU"]), str(SIGMA), str(p["T"] / p["NU"]), str(0), str(SIM_PER_SEED), str(RANDOM_SEED), dirname + '/inference'])
+	out = check_output(['sir/sir', dirname + '/graph.csv', str(BETA / p["NU"]), str(SIGMA), str(p["T"] * p["NU"]), str(0), str(SIM_PER_SEED), str(RANDOM_SEED), dirname + '/inference'])
 
 	# Decode the C output (it's now only the avg. outbreaks size and R0).
 	a = out.decode().split('\n')
@@ -280,7 +281,8 @@ if __name__ == "__main__":
 					x = X[idx].reshape(B * n_nodes, 3)
 					# Augment with additional features if setup is like that.
 					if p["FEATURE_AUGMENTATION"]:
-						new_feat = torch.tensor(features * B).to(device)
+						# Replicate the features according to batch size (B).
+						new_feat = features.repeat(B, 1)
 						x = torch.cat((x, new_feat), dim=1)
 					# Move to device.
 					x = x.to(device, non_blocking=True)

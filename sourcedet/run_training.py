@@ -130,9 +130,10 @@ if __name__ == "__main__":
 	# recovery. The recovery rate is by default set to 1 and we only need to 
 	# provide the infection rate beta. For a different recovery rate nu, we can
 	# just provide a modified beta (beta = intended beta / nu) and T 
-	# (T = intended T / nu). For example, with beta=2 and nu=0.5, we provide 
-	# the C code the value beta = 2/0.5 = 4.
-	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["SIGMA"]), str(args.params["T"] / args.params["NU"]), str(int(args.params["SAMPLED_T"])), str(args.params["SIM_PER_SEED"]), args.seed, dirname])
+	# (T = intended T * nu, since time is measured in units of 1/nu). For example,
+	# with beta=2, nu=0.5, and T=3, we provide the C code the values
+	# beta = 2/0.5 = 4 and T = 3*0.5 = 1.5.
+	out = check_output(['sir/sir', dirname + "/graph.csv", str(args.params["BETA"] / args.params["NU"]), str(args.params["SIGMA"]), str(args.params["T"] * args.params["NU"]), str(int(args.params["SAMPLED_T"])), str(args.params["SIM_PER_SEED"]), args.seed, dirname])
 
 	# How much time has elapsed?
 	elapsed = time.perf_counter() - start_time
