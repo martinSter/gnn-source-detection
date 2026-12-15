@@ -163,7 +163,7 @@ if __name__ == "__main__":
 	# =========================================================
 
 	# Load the binary files with states and labels.
-	# They are needed for SME and MCMF below.
+	# They are needed for SME and MCMF below (and are only moved to the GPU there, if available).
 	Xtrain = np.fromfile(dirname + "/states.bin", dtype=np.int8).reshape(p["SIM_PER_SEED"] * n_nodes, n_nodes)
 
 	# Convert states to a torch tensor (1 byte per node state to save memory).
@@ -478,14 +478,14 @@ if __name__ == "__main__":
 		# To speed up computations of SME, we already transform training data
 		# into a 2D tensor that encodes with (0/1) which nodes are infected or
 		# recovered and which are not (state 0 = susceptible).
-		Xtrain_mask = (Xtrain != 0).float()
+		Xtrain_mask = (Xtrain.to(device) != 0).float()
 
 		# Similarly, to speed up the procedure, we compute the rowsums.
 		# This returns the number of infected and recovered nodes per training outbreak.
 		Xtrain_mask_sum = Xtrain_mask.sum(dim=1)
 
 		# Possible hyperparamter values a^2.
-		a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)])
+		a_sq = torch.tensor([(0.5**i)**2 for i in range(1, 16)]).to(device)
 
 		# How much time did the one-off preparations take?
 		setup_time = get_time() - start_time
@@ -507,12 +507,15 @@ if __name__ == "__main__":
 				# Get batch size
 				B = idx.size(0)
             	# Stack test examples into a batch: (B, n_nodes, 3)
-				states_batch = one_hot_states(X[idx]).to('cpu')
+				states_batch = one_hot_states(X[idx])
 
             	# Single batched call instead of B individual calls
 				outs = soft_margin(Xtrain_mask, Xtrain_mask_sum, states_batch, a_sq) # outs: (B, 1, n_nodes)
 				# Add time spent on current batch.
 				elapsed += get_time() - start_time
+
+				# The evaluation is done on the CPU.
+				outs, states_batch = outs.cpu(), states_batch.cpu()
 
 				# Use update function for each example separately.
 				for i in range(B):
@@ -552,7 +555,7 @@ if __name__ == "__main__":
 		n_per_node = int(n_sim / n_nodes)
 
 		# Sum up counts per source node (one source node at a time to save memory).
-		node_state_probs = torch.stack([one_hot_states(runs).sum(dim=0) for runs in Xtrain.split(n_per_node)])
+		node_state_probs = torch.stack([one_hot_states(runs).sum(dim=0) for runs in Xtrain.to(device).split(n_per_node)])
 		# Add-1 smoothing.
 		# This is necessary for small samples as some nodes may never be observed in one
 		# of the states which would lead to a node state probability of 0.
@@ -586,12 +589,15 @@ if __name__ == "__main__":
 				start_time = get_time()
 				B = idx.size(0)
 				# Stack test examples into a batch: (B, n_nodes, 3)
-				states_batch = one_hot_states(X[idx]).to('cpu')
+				states_batch = one_hot_states(X[idx])
 				# Single batched call instead of B individual calls
 				outs = mcs_mean_field(node_state_logprobs, states_batch)
 				# outs: (B, 1, n_nodes)
 				# Add time spent on current batch.
 				elapsed += get_time() - start_time
+
+				# The evaluation is done on the CPU.
+				outs, states_batch = outs.cpu(), states_batch.cpu()
 
 				for i in range(B):
 					out = outs[i]  # (1, n_nodes)
