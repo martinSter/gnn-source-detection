@@ -6,23 +6,44 @@ import torch
 import numpy as np
 import networkx as nx
 
-def jordan_center(G, infected):
-    # G: NetworkX graph
+def shortest_paths(adj):
+    # adj: sparse adjacency matrix (SciPy CSR format) without weights
+    # ======================================================
+    # Breadth-first search from all nodes at the same time. Every matrix product moves
+    # all starting nodes one step further. Rows = nodes, columns = starting nodes.
+    n = adj.shape[0]
+    # Distances (-1 = not reached yet) and number of shortest paths.
+    dist = np.full((n, n), -1, dtype=np.int32)
+    np.fill_diagonal(dist, 0)
+    n_paths = np.eye(n)
+    # Number of shortest paths to the nodes that were reached in the last step.
+    current, step = n_paths.copy(), 0
+    while True:
+        # Move one step further and only keep nodes that have not been reached before.
+        current = (adj @ current) * (dist < 0)
+        reached = current > 0
+        # Stop if no new nodes have been reached.
+        if not reached.any():
+            break
+        step += 1
+        dist[reached] = step
+        n_paths += current
+    # Return distances, number of shortest paths, and the longest distance.
+    return dist, n_paths, step
+
+def jordan_center(adj, infected):
+    # adj: sparse adjacency matrix (SciPy CSR format) without weights
     # infected: list of infected nodes
     # ======================================================
     # Initialize a torch tensor with neg. infinity values.
     # This makes sure the Jordan center method gives the same output as GNN.
-    out = torch.ones(1, G.number_of_nodes()) * -float('inf')
-    # Get infected subgraph.
-    subg = G.subgraph(infected)
-    # Get shortest path lengths (spl) among nodes in infected subgraph.
-    spl = dict(nx.all_pairs_shortest_path_length(subg))
-    # Get max. shortest path length for each node.
-    max_spl = {key: max(value.values()) for key, value in spl.items()}
+    out = torch.ones(1, adj.shape[0]) * -float('inf')
+    # Get shortest path lengths among nodes in infected subgraph.
+    dist, _, _ = shortest_paths(adj[infected][:, infected])
     # Insert the negative max. shortest path length for all nodes in the
     # infected subgraph. The neg. max. spl will make sure that argmax gives
     # back the node with the smallest max. spl.
-    out[:,list(max_spl.keys())] = torch.FloatTensor(list(max_spl.values())) * (-1.0)
+    out[:,infected] = torch.from_numpy(dist.max(axis=0)).float() * (-1.0)
     # Return out.
     return out
 
@@ -42,19 +63,34 @@ def degree_center(G, infected):
     # Return out.
     return out
 
-def betweenness_center(G, infected):
-    # G: NetworkX graph
+def betweenness_center(adj, infected):
+    # adj: sparse adjacency matrix (SciPy CSR format) without weights
     # infected: list of infected nodes
     # ======================================================
     # Initialize a torch tensor with neg. infinity values.
     # This makes sure the betweenness centrality method gives the same output as GNN.
-    out = torch.ones(1, G.number_of_nodes()) * -float('inf')
-    # Get infected subgraph.
-    subg = G.subgraph(infected)
-    # Get shortest path lengths (spl) among nodes in infected subgraph.
-    btw_centralities = dict(nx.betweenness_centrality(subg))
-    # Insert the degree values in out.
-    out[:,list(btw_centralities.keys())] = torch.FloatTensor(list(btw_centralities.values()))
+    out = torch.ones(1, adj.shape[0]) * -float('inf')
+    # Get infected subgraph and its shortest paths.
+    subg = adj[infected][:, infected]
+    n = len(infected)
+    dist, n_paths, max_dist = shortest_paths(subg)
+    # Prevent division by 0 for pairs of nodes that are not connected.
+    n_paths_safe = np.where(n_paths > 0, n_paths, 1)
+    # Algorithm by Brandes (2001) for all starting nodes at the same time: going back from
+    # the most distant nodes, we sum up the share of shortest paths that go through each node.
+    share = np.zeros((n, n))
+    for step in range(max_dist, 0, -1):
+        share += (dist == step - 1) * n_paths * (subg @ ((dist == step) * (1 + share) / n_paths_safe))
+    # Paths that start in a node do not count for the node itself.
+    np.fill_diagonal(share, 0)
+    btw_centralities = share.sum(axis=1)
+    # Same normalization as in NetworkX.
+    if n > 2:
+        btw_centralities /= (n - 1) * (n - 2)
+    # Round the values so that tiny numerical differences do not break ties.
+    btw_centralities = np.round(btw_centralities, 10)
+    # Insert the betweenness values in out.
+    out[:,infected] = torch.from_numpy(btw_centralities).float()
     # Return out.
     return out
 

@@ -6,6 +6,7 @@ import torch
 import argparse
 import numpy as np
 import networkx as nx
+from scipy.sparse import csr_array
 from subprocess import check_output
 
 from .model import DONG, SHAH, HADDAD, MLP, MLPGlobal, IGCN, ResistanceLoss
@@ -246,6 +247,9 @@ if __name__ == "__main__":
 	adj = torch.from_numpy(nx.to_numpy_array(G, weight=None))
 	resistance_criterion = ResistanceLoss(adj)
 
+	# Sparse version of the adjacency matrix for the Jordan center and betweenness centrality.
+	adj_sparse = csr_array(adj.numpy())
+
 	# NOTE on the timing of GNN, SME, and MCS: the average time per inference run only
 	# covers the preparation of the batches and the computation of the scores. It does
 	# not cover the evaluation measures and the writing of results to files. One-off
@@ -367,7 +371,7 @@ if __name__ == "__main__":
 				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
 				# Apply Jordan center method (Zhu & Ying).
 				# With 'inf_rec.argwhere().flatten()' we provide the infected subgraph.
-				out = jordan_center(G, inf_rec)
+				out = jordan_center(adj_sparse, inf_rec)
 				# Update evaluation measures in dict.
 				update(y[idx], G, out, res_jordan, resfile, distr=False)
 
@@ -425,7 +429,7 @@ if __name__ == "__main__":
 				# We need to get indices of infection subgraph for this method.
 				inf_rec = (states_current[:,0] == 0.0).argwhere().flatten().tolist()
 				# Compute simple degree centrality values.
-				out = betweenness_center(G, inf_rec)
+				out = betweenness_center(adj_sparse, inf_rec)
 				# Update evaluation measures in dict.
 				update(y[idx], G, out, res_btw, resfile, distr=False)
 
