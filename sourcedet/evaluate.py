@@ -91,8 +91,9 @@ def scoring_rules(graph, predictions, true_source, method="brier", kappa=1, resi
 	# Use precomputed resistance criterion if provided.
 	if method == "resistance" and resistance_criterion is not None:
 		return resistance_criterion(pred_normalized, true_source, log_softmax=False).item()
-	# Get the adjacency_matrix of the graph.
-	adjacency_matrix = nx.to_numpy_array(graph, weight=None)
+	# Get the adjacency_matrix of the graph. The Brier and log scores do not depend on
+	# the graph, so we skip this step for them (it is slow for large graphs).
+	adjacency_matrix = None if method in ("brier", "log") else nx.to_numpy_array(graph, weight=None)
 	# Set up the scoring rule.
 	task = ns.NodeSelectionTask(adjacency_matrix, pred_normalized.squeeze().numpy(), true_source)
 	# Return score based on method chosen.
