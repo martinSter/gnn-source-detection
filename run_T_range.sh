@@ -53,7 +53,8 @@ p = {
   "T": '"$T"',
   "SAMPLED_T": False,
   "BATCH_NORMALIZATION": True,
-  "ACTIVATION": "leaky_relu"
+  "ACTIVATION": "leaky_relu",
+  "AGGREGATION": "max"
 }
 print(json.dumps(p, indent=2))
 ')

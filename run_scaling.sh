@@ -51,7 +51,8 @@ p = {
   "SKIP": True,
   "T": 0.85,
   "SAMPLED_T": False,
-  "ACTIVATION": "leaky_relu"
+  "ACTIVATION": "leaky_relu",
+  "AGGREGATION": "max"
 }
 print(json.dumps(p, indent=2))
 ')

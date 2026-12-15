@@ -33,7 +33,7 @@ p = {
   "MODEL": "'"$MODEL"'",
   "BATCH_SIZE": 128,
   "BETA": 1.3,
-  "SIGMA": 0.5,
+  "SIGMA": 0.0,
   "DROPOUT_RATE": 0.1,
   "FEATURE_AUGMENTATION": False,
   "HIDDEN_CHANNELS": 16,
@@ -47,7 +47,8 @@ p = {
   "SAMPLED_T": False,
   "BATCH_NORMALIZATION": True,
   "SKIP": True,
-  "ACTIVATION": "leaky_relu"
+  "ACTIVATION": "leaky_relu",
+  "AGGREGATION": "max"
 }
 print(json.dumps(p, indent=2))
 ')

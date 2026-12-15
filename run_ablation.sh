@@ -1,6 +1,8 @@
 #!/bin/bash
 # Run with './run_ablation.sh'
 # -------- GENERAL CONFIGURATION --------
+# Model used for the ablation study
+MODEL="SHAH"
 # Used for log file naming
 NETWORK="karate"
 # Network config file
@@ -36,7 +38,7 @@ run_experiment() {
   PARAMS=$(python3 -c "
 import json
 p = {
-  'MODEL': 'SHAH',
+  'MODEL': '$MODEL',
   'BATCH_SIZE': 128,
   'BETA': 1.3,
   'SIGMA': 0.0,

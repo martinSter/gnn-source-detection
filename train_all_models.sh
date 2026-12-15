@@ -19,6 +19,7 @@ echo "Generated 64-bit seed: $SEED"
 COMMON_PARAMS='{
   "BATCH_SIZE": 128,
   "BETA": 1.3,
+  "SIGMA": 0.0,
   "FEATURE_AUGMENTATION": false,
   "LEARNING_RATE": 0.001,
   "NEPOCHS": 500,
@@ -45,7 +46,7 @@ print(json.dumps(p, indent=2))
 PARAMS_SHAH=$(echo "$COMMON_PARAMS" | python3 -c "
 import json, sys
 p = json.load(sys.stdin)
-p.update({'MODEL': 'SHAH', 'LAYERS': 5, 'HIDDEN_CHANNELS': 128, 'DROPOUT_RATE': 0.1})
+p.update({'MODEL': 'SHAH', 'LAYERS': 5, 'HIDDEN_CHANNELS': 128, 'DROPOUT_RATE': 0.1, 'BATCH_NORMALIZATION': True, 'SKIP': True, 'ACTIVATION': 'leaky_relu'})
 print(json.dumps(p, indent=2))
 ")
 PARAMS_HADDAD=$(echo "$COMMON_PARAMS" | python3 -c "
