@@ -3,3 +3,5 @@ data/*
 run_logs/*
 .venv/
 __pycache__/
+sir/sir
+sir/o/*.o
