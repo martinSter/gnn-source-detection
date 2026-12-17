@@ -182,11 +182,13 @@ def load_example(runs, index):
 	# runs: results of the comparison for this seed (one for every model)
 	main = next(r for r in runs if r["model"] == MAIN_MODEL)
 	if index is None:
-		# To avoid cherry-picking, we use the first outbreak with the median size (among all
-		# outbreaks that are not trivial).
+		# To avoid cherry-picking, we randomly select one of the outbreaks with the median size
+		# (among all outbreaks that are not trivial). The seed is fixed, so that we always get the
+		# same one. The first one would not be a neutral choice: outbreaks are sorted by source.
 		sizes = main["sizes"]
 		median = np.sort(sizes[sizes > TRIVIAL])[(sizes > TRIVIAL).sum() // 2]
-		index = int(np.flatnonzero(sizes == median)[0])
+		index = int(np.random.default_rng(1).choice(np.flatnonzero(sizes == median)))
+		print(f"Example figures: test outbreak {index} of seed {main['seed']}")
 	states = np.fromfile(main["dirname"] + "/inference/states.bin", dtype=np.int8).reshape(len(main["sizes"]), -1)[index]
 	source = int(np.fromfile(main["dirname"] + "/inference/labels.bin", dtype=np.int32)[index])
 	edges = np.loadtxt(main["dirname"] + "/graph.csv", dtype=np.int64, usecols=(0, 1), ndmin=2)

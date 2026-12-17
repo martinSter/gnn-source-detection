@@ -46,7 +46,7 @@ To generate all tables and figures for one network, use `python3 -m sourcedet.ru
 * `table_comparison.tex` and `table_runtimes.tex`: LaTeX tables (they require the package `booktabs`)
 * `<NETWORK>_*.pdf`: all figures (see `sourcedet/figures.py`)
 
-Nodes that are not infected are ruled out as sources for all methods and ties are resolved by using the expected value over all ways of breaking them. The example figures show the first test outbreak of median size. Use `--example <INDEX>` to select another one. If several networks are provided, e.g., `python3 -m sourcedet.run_analysis karate iceland dolphin`, the script also writes a table with all networks and a Friedman test for the GNNs to `data/across_networks/`.
+Nodes that are not infected are ruled out as sources for all methods and ties are resolved by using the expected value over all ways of breaking them. The example figures show a randomly selected test outbreak of median size (always the same one). Use `--example <INDEX>` to select another one. If several networks are provided, e.g., `python3 -m sourcedet.run_analysis karate iceland dolphin`, the script also writes a table with all networks and a Friedman test for the GNNs to `data/across_networks/`.
 
 If you want to run the experiments separately, there are different options of how to run the training code. For every option, you can specify all crucial parameters in the corresponding bash script:
 
