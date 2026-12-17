@@ -8,7 +8,8 @@ import matplotlib
 matplotlib.use("Agg") # no display needed (e.g., on a server)
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import PowerNorm
 from matplotlib.ticker import NullLocator, MaxNLocator
 
 # Model that is used in all experiments other than the comparison
@@ -41,23 +42,23 @@ STYLES = {
 	"RANDOM": {"color": "#555555", "marker": ".", "linestyle": ":"},
 }
 
-# Colors of the node states (0 = susceptible, 1 = infectious, 2 = recovered)
-STATE_COLORS = {0: "#d9d9d9", 1: "#f47230", 2: "#6aabf1"}
+# Colors of the node states (0 = susceptible, 1 = infectious, 2 = recovered). They are different
+# from the colors of the methods and can also be told apart by colorblind readers.
+STATE_COLORS = {0: "#dcdcdc", 1: "#d64550", 2: "#fbc687"}
 STATE_NAMES = {0: "Susceptible", 1: "Infectious", 2: "Recovered"}
 
 # Grouping of outbreak sizes: number of groups and minimum number of outbreaks in a group
 N_BINS = 11
 MIN_OUTBREAKS = 50
-# Maximum number of nodes in the example with predicted probabilities
-MAX_NODES = 25
 
 plt.rcParams.update({
-	"font.family": "STIXGeneral",
-	"mathtext.fontset": "stix",
-	"font.size": 11,
-	"axes.labelsize": 12,
-	"axes.titlesize": 12,
-	"legend.fontsize": 9,
+	# This font is part of matplotlib, i.e., the figures look the same on every machine.
+	"font.family": "DejaVu Sans",
+	"mathtext.fontset": "dejavusans",
+	"font.size": 9,
+	"axes.labelsize": 10,
+	"axes.titlesize": 10,
+	"legend.fontsize": 8,
 	"legend.frameon": False,
 	"axes.spines.top": False,
 	"axes.spines.right": False,
@@ -129,31 +130,69 @@ def plot_outbreak_size(network, out, runs, interval):
 	save(fig, out, network, "OS")
 
 def plot_differences(network, out, tests):
-	# Paired differences between the models with 95% confidence intervals
-	metrics = [("top5", "Top-5 accuracy"), ("reciprocal_rank", "Reciprocal rank"), ("error_distance", "Error distance"), ("log_score", "Log score")]
-	rows = {m: [t for t in tests if t[0] == m] for m, _ in metrics}
-	if not tests:
+	# Paired differences between the models with 95% confidence intervals. The pairs are grouped
+	# by model, starting with the main model. Every pair is only shown once. In all panels, values
+	# to the right of 0 mean that the model in the title of the group is better.
+	metrics = [("top5", "Top-5 accuracy", 1), ("reciprocal_rank", "Reciprocal rank", 1), ("error_distance", "Error distance", -1), ("log_score", "Log score", -1)]
+	# (metric, a, b) -> mean difference a - b, confidence limits, and corrected p-value
+	pairs = {}
+	for metric, a, b, _, mean, low, high, _, p_holm in tests:
+		pairs[metric, a, b] = (mean, low, high, p_holm)
+		pairs[metric, b, a] = (-mean, -high, -low, p_holm)
+	models = [MAIN_MODEL] + [m for m in ("DONG", "IGCN", "HADDAD") if m != MAIN_MODEL]
+	rows, headers, y = [], [], 0
+	for i, model in enumerate(models):
+		others = [o for o in models[i+1:] + ["MLPGLOBAL", "MCS"] if ("top5", model, o) in pairs]
+		if others:
+			headers.append((y, model))
+			rows += [(y + 1 + j, model, o) for j, o in enumerate(others)]
+			y += len(others) + 1.6
+	if not rows:
 		return
-	fig, axes = plt.subplots(1, len(metrics), figsize=(11, 4), sharey=True)
-	for ax, (metric, title) in zip(axes, metrics):
-		for y, (_, _, _, _, mean, low, high, _, p_holm) in enumerate(rows[metric]):
+
+	fig, axes = plt.subplots(1, len(metrics), figsize=(10, 0.23 * y + 0.9), sharey=True)
+	for ax, (metric, title, direction) in zip(axes, metrics):
+		values = [(y, o, *pairs[metric, m, o]) for y, m, o in rows]
+		# The differences to MCMF can be so large that all others are no longer visible. In this
+		# case, they are shown as arrows with the value of the difference.
+		limits = [x for _, _, _, low, high, _ in values for x in (low, high, 0)]
+		inner = [x for _, o, _, low, high, _ in values if o != "MCS" for x in (low, high, 0)]
+		clip = len(inner) > 0 and np.ptp(inner) < 0.25 * np.ptp(limits)
+		limits = inner if clip else limits
+		margin = 0.08 * np.ptp(limits)
+		left, right = min(limits) - margin, max(limits) + margin
+		if clip:
+			# Space for the arrows on the side of the better values
+			left, right = (left, right + 4 * margin) if direction == 1 else (left - 4 * margin, right)
+		for y, _, mean, low, high, p_holm in values:
 			significant = p_holm < 0.05
-			color = STYLES[MAIN_MODEL]["color"] if significant else "#8a8a8a"
-			ax.plot([low, high], [y, y], color=color, linewidth=1.3)
-			ax.plot(mean, y, "o", color=color, markerfacecolor=color if significant else "white")
-		ax.axvline(0, color="black", linewidth=0.6)
-		ax.set_title(title)
-		ax.set_xlabel("Mean difference")
+			color = "#222222" if significant else "#9a9a9a"
+			if clip and not left < mean < right:
+				edge = right if mean > right else left
+				inside = -1 if mean > right else 1
+				ax.annotate("", xy=(edge, y), xytext=(edge + inside * 1.6 * margin, y), arrowprops={"arrowstyle": "->", "color": color, "linewidth": 1.2, "shrinkA": 0, "shrinkB": 0})
+				ax.text(edge + inside * 1.9 * margin, y, f"{mean:.1f}".replace("-", "\u2212"), va="center", ha="right" if inside * direction == -1 else "left", fontsize=8, color=color)
+			else:
+				ax.plot([low, high], [y, y], color=color, linewidth=1.4, solid_capstyle="butt")
+				ax.plot(mean, y, "o", color=color, markerfacecolor=color if significant else "white", markersize=5)
+		ax.set_xlim((left, right) if direction == 1 else (right, left))
+		ax.axvline(0, color="black", linewidth=0.7, zorder=1)
+		ax.set_title(title, pad=8)
+		ax.set_xlabel("Difference")
 		ax.xaxis.set_major_locator(MaxNLocator(4))
+		ax.tick_params(axis="y", length=0)
+		ax.spines["left"].set_visible(False)
 		ax.grid(True, axis="x")
 		ax.grid(False, axis="y")
-	names = [f"{NAMES[t[1]]} – {NAMES[t[2]]}" for t in rows["top5"]]
-	axes[0].set_yticks(range(len(names)), names, fontsize=9)
-	axes[0].invert_yaxis()
-	handles = [Line2D([], [], color=STYLES[MAIN_MODEL]["color"], marker="o", label="Significant (Holm-corrected, 5% level)"),
-		Line2D([], [], color="#8a8a8a", marker="o", markerfacecolor="white", label="Not significant")]
-	fig.legend(handles=handles, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.08))
+	axes[0].set_yticks([y for y, _, _ in rows], [f"vs. {NAMES[o]}" for _, _, o in rows])
+	axes[0].set_ylim(rows[-1][0] + 0.7, -0.6)
+	for y, model in headers:
+		axes[0].text(-0.03, y, NAMES[model], transform=axes[0].get_yaxis_transform(), ha="right", va="center", fontweight="bold")
+	handles = [Line2D([], [], color="#222222", marker="o", label="Significant (Holm-corrected, 5% level)"),
+		Line2D([], [], color="#9a9a9a", marker="o", markerfacecolor="white", label="Not significant")]
 	fig.tight_layout()
+	fig.legend(handles=handles, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 0.0))
+	fig.text(0.5, 1.0, "Values to the right of 0: the model in bold is better", ha="center", va="bottom", fontsize=9, color="#444444")
 	save(fig, out, network, "differences")
 
 # =========================================================
@@ -161,49 +200,71 @@ def plot_differences(network, out, tests):
 # =========================================================
 
 def plot_example(network, out, example):
-	# One test outbreak: network with node states and predicted probabilities
+	# One test outbreak: the first panel shows the node states and all others the probabilities
+	# that the methods assign to the nodes. The true source has a black border in all panels.
 	states, source, probs = example["states"], example["source"], example["probs"]
 	n_nodes = len(states)
 	large = n_nodes > 100
-
-	# Network
 	G = nx.Graph()
 	G.add_nodes_from(range(n_nodes))
 	G.add_edges_from(example["edges"].tolist())
-	pos = nx.spring_layout(G, seed=1)
-	fig, ax = plt.subplots(figsize=(6.5, 5))
-	nx.draw_networkx_edges(G, pos, ax=ax, edge_color="#c9c9c9", width=0.2 if large else 0.8)
-	size = 25 if large else 170
-	nx.draw_networkx_nodes(G, pos, ax=ax, node_size=size, node_color=[STATE_COLORS[s] for s in states], edgecolors="white", linewidths=0.5)
-	# The true source is larger, has a black border, and is drawn on top of all other nodes.
-	nx.draw_networkx_nodes(G, pos, ax=ax, nodelist=[source], node_size=2.6 * size, node_color=STATE_COLORS[states[source]], edgecolors="black", linewidths=1.8)
-	if not large:
-		nx.draw_networkx_labels(G, pos, ax=ax, font_size=8, font_family="STIXGeneral")
-	ax.axis("off")
-	handles = [Line2D([], [], marker="o", linestyle="", markersize=8, color=STATE_COLORS[s], label=STATE_NAMES[s]) for s in STATE_COLORS]
-	handles.append(Line2D([], [], marker="o", linestyle="", markersize=10, markerfacecolor="white", markeredgecolor="black", markeredgewidth=1.8, label="True source"))
-	ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=4)
-	save(fig, out, network, "example_network")
+	pos = nx.kamada_kawai_layout(G) if nx.is_connected(G) else nx.spring_layout(G, seed=1)
+	size = 18 if large else 85
+	# Dense networks need thinner edges.
+	width = float(np.clip(60 / G.number_of_edges(), 0.08, 0.6))
 
-	# Predicted probabilities (nodes are sorted by the probabilities of the main model)
-	order = [n for n in np.argsort(-probs[MAIN_MODEL], kind="stable") if states[n] != 0]
-	shown = order[:MAX_NODES]
-	if source not in shown:
-		shown[-1] = source
-	fig, axes = plt.subplots(2, 2, figsize=(8.5, 4.5), sharex=True, sharey=True)
-	for ax, (method, p) in zip(axes.flat, probs.items()):
-		bars = ax.bar(range(len(shown)), p[shown], color=[STATE_COLORS[states[n]] for n in shown], width=0.8)
-		bars[shown.index(source)].set(edgecolor="black", linewidth=1.5)
-		ax.set_title(NAMES[method])
-		ax.set_xticks(range(len(shown)), shown, fontsize=8, rotation=90 if n_nodes > 100 else 0)
-	for ax in axes[:, 0]:
-		ax.set_ylabel("Probability")
-	for ax in axes[1]:
-		ax.set_xlabel("Node" if len(shown) == len(order) else f"Node ({len(shown)} of {len(order)} infected nodes)")
-	handles = [Patch(color=STATE_COLORS[s], label=STATE_NAMES[s]) for s in (1, 2)] + [Patch(facecolor="white", edgecolor="black", linewidth=1.5, label="True source")]
+	def draw(ax, nodes, colors, sizes):
+		nx.draw_networkx_nodes(G, pos, ax=ax, nodelist=nodes, node_color=colors, node_size=sizes, edgecolors="#7a7a7a", linewidths=0.3)
+
+	# Same colors for all methods. Because of the square root, small probabilities can also be
+	# told apart.
+	norm = PowerNorm(0.5, vmin=0, vmax=max(p.max() for p in probs.values()))
+	cmap = plt.get_cmap("YlGnBu")
+	infected = [n for n in range(n_nodes) if states[n] != 0]
+	susceptible = [n for n in range(n_nodes) if states[n] == 0]
+
+	fig, axes = plt.subplots(2, 3, figsize=(10, 6.6))
+	panels = [axes[0, 1], axes[0, 2], axes[1, 1], axes[1, 2]]
+	for ax in [axes[0, 0], *panels[:len(probs)]]:
+		nx.draw_networkx_edges(G, pos, ax=ax, edge_color="#b0b0b0", width=width)
+	draw(axes[0, 0], list(G), [STATE_COLORS[s] for s in states], size)
+	draw(axes[0, 0], [source], [STATE_COLORS[states[source]]], 1.5 * size)
+	axes[0, 0].set_title("Observed outbreak", fontweight="bold")
+	for ax, (method, p) in zip(panels, probs.items()):
+		# Nodes that are not infected cannot be the source.
+		draw(ax, susceptible, "white", 0.35 * size)
+		# Nodes with high probabilities are drawn on top.
+		order = sorted(infected, key=lambda n: p[n])
+		draw(ax, order, cmap(norm(p[order])), size)
+		draw(ax, [source], [cmap(norm(p[source]))], 1.5 * size)
+		ax.set_title(NAMES[method], fontweight="bold")
+		rank = 1 + int((p > p[source]).sum())
+		value = f"{p[source]:.3f}" if p[source] >= 0.001 else "< 0.001"
+		ax.text(0.5, -0.01, f"True source: rank {rank} of {len(infected)} (probability {value})", transform=ax.transAxes, ha="center", va="top", fontsize=8.5)
+	for ax in axes.flat:
+		ax.axis("off")
+		ax.margins(0.04)
+		# Black border around the true source
+		if ax.collections:
+			ax.scatter(*pos[source], s=1.5 * size, facecolor="none", edgecolor="black", linewidth=2, zorder=5)
+
+	# Legend and color scale in the remaining panel
+	legend = axes[1, 0]
+	handles = [Line2D([], [], marker="o", linestyle="", markersize=8, markerfacecolor=STATE_COLORS[s], markeredgecolor="#7a7a7a", markeredgewidth=0.3, label=STATE_NAMES[s]) for s in STATE_COLORS]
+	handles.append(Line2D([], [], marker="o", linestyle="", markersize=9, markerfacecolor="white", markeredgecolor="black", markeredgewidth=2, label="True source"))
+	legend.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.98), fontsize=9, labelspacing=0.7)
 	fig.tight_layout()
-	fig.legend(handles=handles, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.06))
-	save(fig, out, network, "example_probabilities")
+	scale = fig.colorbar(ScalarMappable(norm, cmap), cax=legend.inset_axes([0.12, 0.3, 0.76, 0.055]), orientation="horizontal")
+	scale.set_label("Predicted probability of being the source")
+	# Round values that are far enough apart on the (square root) scale
+	ticks = [0]
+	for value in (0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1):
+		if value <= norm.vmax and norm(value) - norm(ticks[-1]) > 0.15:
+			ticks.append(value)
+	scale.set_ticks(ticks, labels=[str(value) for value in ticks])
+	scale.ax.minorticks_off()
+	scale.outline.set_linewidth(0.5)
+	save(fig, out, network, "example")
 
 # =========================================================
 # ABLATION ------------------------------------------------
@@ -243,7 +304,7 @@ def plot_ablation(network, out, results, test):
 		ax.axhline(0, color="black", linewidth=0.6)
 		ax.errorbar(x[others], mean[others], yerr=half_width[others], fmt="o", color=color, capsize=2, elinewidth=0.9)
 		ax.plot(x[~others], [0], "o", color="black", markerfacecolor="white")
-		ax.set_xticks(x, labels, fontsize=9 if title in ("Activation function", "Architecture") else 11)
+		ax.set_xticks(x, labels, fontsize=8 if title in ("Activation function", "Architecture") else 9)
 		ax.set_xlim(-0.5, len(x) - 0.5)
 		ax.set_xlabel(title)
 		limits.append((np.nanmin(mean - half_width), np.nanmax(mean + half_width)))
@@ -337,7 +398,7 @@ def plot_ranks(out, rows, models):
 	# rows: lists with metric, number of networks, p-value, critical difference, and ranks
 	titles = {"top5": "Top-5 accuracy", "top5_nontrivial": "Top-5 accuracy (nontrivial)", "error_distance": "Error distance",
 		"reciprocal_rank": "Reciprocal rank", "resistance": "Resistance", "log_score": "Log score"}
-	styles = {"DONG": ("#555555", "v"), "SHAH": (STYLES["SHAH"]["color"], "o"), "IGCN": ("#f47230", "s"), "HADDAD": ("#00b894", "^")}
+	styles = {"DONG": ("#333333", "v"), "SHAH": (STYLES["SHAH"]["color"], "o"), "IGCN": ("#d9a800", "s"), "HADDAD": ("#ee7fac", "^")}
 	fig, ax = plt.subplots(figsize=(6, 0.45 * len(rows) + 1.3))
 	for i, model in enumerate(models):
 		color, marker = styles[model]
